@@ -1,6 +1,7 @@
 # Game Performance Overlay (0.7.0)
 
-Status: implemented and CI-tested. **Not verified on the phone yet.** Recovery points: 0.6.1 (`768cfe9`, CI only),
+Status: implemented and CI-tested (APK `SHC-Port-0.7.0.apk`, SHA-256
+`c46b722a299937e23d4a9e23f97288038b91e07e31e8286b3ab56f2bc8512b99`, run 46759405932). **Not verified on the phone yet.** Recovery points: 0.6.1 (`768cfe9`, CI only),
 0.6.0 (`82b0adf`, resolution verified on the phone), 0.5.1 (`6e1ef56`, sound verified on the phone).
 
 ## Settings → Game Performance Overlay
@@ -43,7 +44,10 @@ game → cnc-ddraw → Wine (GDI → X11 PutImage) → Xvfb X screen  ← measur
   over the whole seconds of the last 60 s; 1 % low = 1000 / mean of the slowest 1 % frame intervals of the last 60 s
   (needs ≥ 100 intervals, else N/A). Before the first frame everything is N/A (not 0).
 
-**Accuracy (CI, qemu, runtime r6 + Wine + Xvfb, run 46755172145):**
+**Accuracy (CI, qemu, runtime r6 + Wine + Xvfb).** Build run 46759405932 (the 0.7.0 APK): 526 counted vs. 526
+numbered frames (26.3 fps); cnc-ddraw path 17.5 vs 17.4, 17.4 vs 17.3, 17.6 vs 17.5 fps. Its first qemu attempt
+failed one unrelated pre-existing check (the DirectDraw pre-check at 1600×720 saw no picture within its 10 s under
+qemu, while all FPS checks passed); the re-run of that job passed completely. Earlier run 46755172145:
 * GDI test program that draws its frame number into each image: overlay counted **519 frames in 20 s; the program's
   own counter advanced 519** (25.95 fps).
 * DirectDraw program through cnc-ddraw (as the game): overlay 18.1 fps vs. the program's own 18.0 surface writes/s

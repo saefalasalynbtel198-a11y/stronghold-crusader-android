@@ -216,6 +216,9 @@ Last updated: 2026-11-20 (BUILD 2 device report 2: glibc patched for Android sec
    0.7.0: Game Performance Overlay (off by default). Game FPS from X DAMAGE (frames delivered to the display);
    CI: 519 vs 519 counted/numbered frames, 18.1 vs 18.0 fps via cnc-ddraw; emulator: touches pass through the panel.
    CI-tested only (docs/PERFORMANCE_OVERLAY.md has the device checklist).
+   0.7.0 CI: run 46759405932 green after re-running the qemu job (first attempt: pre-check at 1600x720 saw no picture
+   in 10 s under qemu, a pre-existing timing check; FPS checks passed both times). 183 unit tests. APK SHA-256
+   c46b722a…2b99; ALSA plugin unchanged (83f46e1f…dd47).
 1. Owner: install app 0.3.5-dev.1 (keep runtime r6), Runtime → Display test → Start, check the screen, pause/resume,
    let it run a few minutes, Stop, Copy report; send the report and a phone screenshot.
 2. Agent: analyse the device report; step 3.3 (touch input) only after step 3.2 passes on the device.
