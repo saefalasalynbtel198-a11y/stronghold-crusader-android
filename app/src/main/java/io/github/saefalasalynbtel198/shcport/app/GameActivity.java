@@ -123,7 +123,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         game.addView(overlayBox, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         perfView = new PerformanceOverlayView(this);
         game.addView(perfView);                  // above the game; never takes touches (display only)
-        overlayTest = BuildConfig.DEBUG && "1".equals(getIntent().getStringExtra("shc.overlay-test"));
+        overlayTest = io.github.saefalasalynbtel198.shcport.BuildConfig.DEBUG && "1".equals(getIntent().getStringExtra("shc.overlay-test"));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
         root.setBackgroundColor(Color.BLACK);
