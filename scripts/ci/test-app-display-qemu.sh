@@ -22,6 +22,7 @@
 #      settings for them, the app's DirectDraw pre-check there, a DirectDraw program as the game in a 16-bit mode
 #      (picture kept in shape, mode offered via inject_resolution), taps through the app's mapper on a phone-shaped
 #      view arriving at the tapped game pixel, a touch in the black bar sending nothing
+#   4e. 0.7.0 Performance overlay: the app's X DAMAGE frame monitor against the program's own frame counter
 #   4c. game sound: a DirectSound program (two tones) under Wine with the app's ALSA configuration -> winealsa ->
 #      Box64 -> runtime r6's native libasound -> the SHC ALSA plugin (arm64) -> the app's receiver (AudioStreamPump);
 #      the recording must hold both tones; also with sound off the program must not hang
@@ -158,6 +159,12 @@ if [ "${c1:--1}" -ge 0 ] && [ "${c2:--1}" -gt "${c1:--1}" ] && [ "$b1" != "$b2" 
   result motion "PASS (frame counter $c1 -> $c2 in $((t2 - t1)) s under qemu, about $(( (c2 - c1) / (t2 - t1) )) fps; moving square moved)"
 else result motion "FAIL (counter $c1 -> $c2, band $b1 -> $b2)"; fi
 python3 -I "$repo/runtime/display/check-fb.py" "$fb/Xvfb_screen0" none "$W/display-test.png" > /dev/null 2>&1
+
+echo "== 4e. 0.7.0 Performance overlay: game FPS from X DAMAGE vs the program's own frame counter"
+timeout 600 java -cp "$W/classes" DisplayCli fps $D "$repo/scripts/ci/x11-abstract-bridge.py" 20 "$fb/Xvfb_screen0" 2> >(grep -v "^Picked up" >&2) | tee "$W/fps.txt"
+if [ "${PIPESTATUS[0]}" -eq 0 ] && grep -q "frame counter (±5 %): PASS" "$W/fps.txt"; then
+  result overlay-fps "PASS ($(grep '^monitor frames' "$W/fps.txt" | cut -d';' -f1); $(grep '^program counter' "$W/fps.txt"); $(grep '^monitor: DAMAGE' "$W/fps.txt" | cut -d',' -f1))"
+else result overlay-fps "FAIL"; fi
 grep "display-test:" "$W/display-test.log" | grep -v " input " | head -8
 
 echo "== 4a. input: the app's X11 client (XTEST) -> Xvfb -> Wine -> the Windows test program"

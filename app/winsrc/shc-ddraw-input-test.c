@@ -130,6 +130,7 @@ int main(int argc, char **argv) {
       DispatchMessageA(&m);
     }
     fill();
+    if (g_frames % 50 == 0) out("ddraw-input: %d frames at %lu ms\n", g_frames, (unsigned long)GetTickCount());
     Sleep(50);
   }
 done:

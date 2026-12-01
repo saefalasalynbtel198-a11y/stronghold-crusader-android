@@ -53,6 +53,9 @@ public final class DisplayCli {
             case "game-launch":    // game-launch <runtime> <prefix> <gamedir> <exe> <tmp> <display> <fbfile> <logdir>
                 System.exit(gameLaunch(a));
                 break;
+            case "fps":            // fps <display> <bridge.py> <seconds> <framebuffer file of the counter program | ->
+                System.exit(fps(Integer.parseInt(a[1]), a[2], Integer.parseInt(a[3]), a[4]));
+                break;
             case "resolution":     // resolution <runtime> <prefix> <tmp> <work> <bridge.py> <ddraw-input-test.exe> <display> <screen WxH> <game WxH> <precheck|no-precheck> [preserve|stretch|fill]
                 System.exit(resolution(a));
                 break;
@@ -777,6 +780,30 @@ public final class DisplayCli {
             return 1;
         }
 
+        // 4b. 0.7.0 Performance overlay: game frames through the real cnc-ddraw path, by the app's DAMAGE monitor
+        {
+            Process fb2 = new ProcessBuilder("python3", "-I", bridge, String.valueOf(d)).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+            io.github.saefalasalynbtel198.shcport.core.X11FrameMonitor fm = io.github.saefalasalynbtel198.shcport.core.X11FrameMonitor
+                    .connect(fb2.getInputStream(), fb2.getOutputStream());
+            Thread ft = new Thread(fm, "fps");
+            ft.start();
+            long[] p0 = progress(log);
+            Thread.sleep(20_000);
+            long[] p1 = progress(log);
+            long frames = fm.timeline().totalFrames();
+            io.github.saefalasalynbtel198.shcport.core.FrameTimeline.Stats st = fm.timeline().stats(fm.timeline().lastServerMs());
+            fm.close();
+            fb2.destroy();
+            ft.join(5000);
+            double prog = p0 != null && p1 != null && p1[1] > p0[1] ? (p1[0] - p0[0]) * 1000.0 / (p1[1] - p0[1]) : -1;
+            System.out.println(String.format(java.util.Locale.ROOT, "[%s] info: cnc-ddraw path, game frames delivered to the display (app's DAMAGE monitor): "
+                    + "%d in 20 s = %.1f fps, frame time %.1f ms; the program wrote its surface %.1f times/s", tag, frames, frames / 20.0,
+                    st.frameTimeMs, prog));
+            boolean fpsOk = frames > 0 && !ft.isAlive();
+            System.out.println("[" + tag + "] check game frames measured through cnc-ddraw/Wine (DAMAGE): " + (fpsOk ? "PASS" : "FAIL"));
+            if (!fpsOk) bad++;
+        }
+
         // 5. taps on a phone view through the app's mapper and X11 client
         Process br = new ProcessBuilder("python3", "-I", bridge, String.valueOf(d)).redirectError(ProcessBuilder.Redirect.INHERIT).start();
         io.github.saefalasalynbtel198.shcport.core.ViewportTransform vt =
@@ -870,5 +897,59 @@ public final class DisplayCli {
                 + " clicks in all, none from the bar): " + (clicksOk ? "PASS" : "FAIL"));
         if (!clicksOk) bad++;
         return bad == 0 ? 0 : 1;
+    }
+
+    // ------------------------------------------------------------------------------------------------ 0.7.0
+
+    /** The ddraw test program's latest "N frames at T ms" line: {N, T}, or null. */
+    private static long[] progress(File log) throws java.io.IOException {
+        long[] last = null;
+        for (String l : new String(java.nio.file.Files.readAllBytes(log.toPath()), java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("ddraw-input: (\\d+) frames at (\\d+) ms").matcher(l);
+            if (m.find()) last = new long[] {Long.parseLong(m.group(1)), Long.parseLong(m.group(2))};
+        }
+        return last;
+    }
+
+    /**
+     * Accuracy of the Performance overlay's game FPS: the app's X DAMAGE monitor counts frames for {@code seconds}
+     * while the display test program (GDI, one full BitBlt per frame, frame number drawn in the picture) runs; the
+     * program's own counter read from the framebuffer before and after must agree within 5 % + 2 frames.
+     */
+    private static int fps(int display, String bridge, int seconds, String fbPath) throws Exception {
+        Process br = new ProcessBuilder("python3", "-I", bridge, String.valueOf(display)).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        io.github.saefalasalynbtel198.shcport.core.X11FrameMonitor m = io.github.saefalasalynbtel198.shcport.core.X11FrameMonitor
+                .connect(br.getInputStream(), br.getOutputStream());
+        System.out.println("monitor: DAMAGE " + m.damageVersion / 100 + "." + m.damageVersion % 100 + " (opcode " + m.damageOpcode
+                + ", event " + m.damageEvent + "), screen " + m.screenWidth + "x" + m.screenHeight);
+        Thread t = new Thread(m, "fps");
+        t.start();
+        Thread.sleep(2000);                                   // settle
+        long c1 = fbPath.equals("-") ? -1 : counter(fbPath);
+        long f1 = m.timeline().totalFrames();
+        Thread.sleep(seconds * 1000L);
+        long c2 = fbPath.equals("-") ? -1 : counter(fbPath);
+        long f2 = m.timeline().totalFrames();
+        io.github.saefalasalynbtel198.shcport.core.FrameTimeline.Stats st = m.timeline().stats(m.timeline().lastServerMs());
+        long events = m.events, ignored = m.timeline().ignoredRects();
+        m.close();
+        br.destroy();
+        t.join(5000);
+        long measured = f2 - f1, truth = (c1 >= 0 && c2 >= 0) ? ((c2 - c1) & 0xffff) : -1;
+        System.out.println(String.format(java.util.Locale.ROOT, "monitor frames %d in %d s = %.2f fps; frame time %.1f ms; 1%% low %.1f; "
+                + "%d damage reports, %d small ignored; X error count %d", measured, seconds, measured / (double) seconds,
+                st.frameTimeMs, st.low1Fps, events, ignored, m.errors));
+        System.out.println("program counter " + c1 + " -> " + c2 + " = " + truth + " frames");
+        boolean ok = truth > 0 && Math.abs(measured - truth) <= Math.max(2, truth * 5 / 100);
+        System.out.println("check overlay game FPS matches the program's own frame counter (±5 %): " + (ok ? "PASS" : "FAIL")
+                + "; reader thread ended " + !t.isAlive());
+        return ok && !t.isAlive() ? 0 : 1;
+    }
+
+    private static long counter(String path) throws java.io.IOException {
+        try (RandomAccessFile raf = new RandomAccessFile(new File(path), "r"); FileChannel ch = raf.getChannel()) {
+            MappedByteBuffer mm = ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size());
+            return DisplayTestPattern.decodeCounter(XwdFramebuffer.parse(mm), mm);
+        }
     }
 }

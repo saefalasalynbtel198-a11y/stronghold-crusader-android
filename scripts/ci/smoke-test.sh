@@ -120,6 +120,35 @@ if [ -s "$OUT/play-ui.xml" ]; then
   grep -q "runtime not installed" "$OUT/play-ui.xml" || fail "game screen does not report the missing runtime"
 fi
 adb shell screencap -p /sdcard/play.png && adb pull /sdcard/play.png "$OUT/play-screen.png" > /dev/null || true
+
+# 0.7.0 Performance overlay (debug test mode, no game): the panel is shown in the top-left corner of the game area;
+# taps, a long press and a drag on top of it reach the game surface below (the overlay never takes touches)
+adb logcat -c
+adb shell am start -S -W -n "$PKG/$ACT" --es shc.open overlay-test > "$OUT/am-start-overlay.txt"
+sleep 8
+adb shell uiautomator dump /sdcard/overlay-ui.xml > /dev/null 2>&1 && adb pull /sdcard/overlay-ui.xml "$OUT/overlay-ui.xml" > /dev/null 2>&1 || true
+adb shell screencap -p /sdcard/overlay.png && adb pull /sdcard/overlay.png "$OUT/overlay-screen.png" > /dev/null || true
+panel=$(adb logcat -d -s ShcPort:I | grep -o "overlay-test: panel on screen [0-9]*,[0-9]*-[0-9]*,[0-9]*" | tail -1)
+echo "$panel"
+[ -n "$panel" ] || fail "performance overlay not shown"
+if [ -s "$OUT/overlay-ui.xml" ]; then
+  grep -q "Game FPS" "$OUT/overlay-ui.xml" && echo "overlay text in the UI dump: $(grep -o 'text="Game FPS[^&"]*' "$OUT/overlay-ui.xml" | head -1)"
+fi
+read -r x1 y1 x2 y2 < <(echo "${panel##* }" | tr ',-' '  ')
+cx=$(( (x1 + x2) / 2 )); cy=$(( (y1 + y2) / 2 ))
+adb shell input tap $cx $cy
+sleep 1
+adb shell input swipe $cx $cy $cx $cy 800          # long press
+sleep 1
+adb shell input swipe $((x1 + 5)) $((y1 + 5)) $((x2 - 5)) $((y2 - 5)) 400   # drag across the panel
+sleep 2
+adb logcat -d -s ShcPort:I > "$OUT/overlay-touch.txt"
+grep "overlay-test" "$OUT/overlay-touch.txt" | head -8
+n_down=$(grep -c "overlay-test: game surface got DOWN" "$OUT/overlay-touch.txt" || true)
+n_up=$(grep -c "overlay-test: game surface got UP" "$OUT/overlay-touch.txt" || true)
+[ "$n_down" -ge 3 ] && [ "$n_up" -ge 3 ] || fail "touches on the overlay did not reach the game surface (DOWN $n_down, UP $n_up)"
+grep -q "overlay-test: game surface got DOWN at $cx,$cy" "$OUT/overlay-touch.txt" || echo "note: DOWN position differs from $cx,$cy (status bar offset)"
+echo "Overlay pass-through: $n_down touches started on the overlay reached the game surface."
 adb shell input keyevent KEYCODE_HOME
 sleep 3
 app_pid > /dev/null || fail "app process died after leaving the game screen"
