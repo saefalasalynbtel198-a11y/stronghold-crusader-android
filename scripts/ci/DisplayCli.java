@@ -799,8 +799,11 @@ public final class DisplayCli {
             System.out.println(String.format(java.util.Locale.ROOT, "[%s] info: cnc-ddraw path, game frames delivered to the display (app's DAMAGE monitor): "
                     + "%d in 20 s = %.1f fps, frame time %.1f ms; the program wrote its surface %.1f times/s", tag, frames, frames / 20.0,
                     st.frameTimeMs, prog));
-            boolean fpsOk = frames > 0 && !ft.isAlive();
-            System.out.println("[" + tag + "] check game frames measured through cnc-ddraw/Wine (DAMAGE): " + (fpsOk ? "PASS" : "FAIL"));
+            // where the program's own rate is known it must agree (+/-10 % + 1 frame/s; the two 20 s windows differ a little)
+            boolean agree = prog <= 0 || Math.abs(frames / 20.0 - prog) <= prog * 0.10 + 1;
+            boolean fpsOk = frames > 0 && !ft.isAlive() && agree;
+            System.out.println("[" + tag + "] check game frames measured through cnc-ddraw/Wine (DAMAGE)"
+                    + (prog > 0 ? " agree with the program's own rate" : "") + ": " + (fpsOk ? "PASS" : "FAIL"));
             if (!fpsOk) bad++;
         }
 
@@ -941,7 +944,7 @@ public final class DisplayCli {
                 st.frameTimeMs, st.low1Fps, events, ignored, m.errors));
         System.out.println("program counter " + c1 + " -> " + c2 + " = " + truth + " frames");
         boolean ok = truth > 0 && Math.abs(measured - truth) <= Math.max(2, truth * 5 / 100);
-        System.out.println("check overlay game FPS matches the program's own frame counter (±5 %): " + (ok ? "PASS" : "FAIL")
+        System.out.println("check overlay game FPS matches the program's own frame counter (+/-5 %): " + (ok ? "PASS" : "FAIL")
                 + "; reader thread ended " + !t.isAlive());
         return ok && !t.isAlive() ? 0 : 1;
     }

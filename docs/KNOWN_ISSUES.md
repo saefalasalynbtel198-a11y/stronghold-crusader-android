@@ -1,5 +1,12 @@
 # Known issues and limitations
 
+## Performance overlay (0.7.0, not yet verified on the phone)
+
+* Game FPS counts full new images delivered to the X screen; menus that do not change the image show low or 0 FPS.
+* Total device CPU and CPU temperature are not available to apps on Android (N/A); battery temperature is shown.
+* The game's own rendering resolution is not visible to the app (N/A).
+* Statistics restart when the overlay is shown again (after Home, hide, or a settings change).
+
 ## Display Scaling Mode (0.6.1, not yet verified on the phone)
 
 * Stretch changes proportions (4:3 shown at about 2:1 on the Xiaomi): circles look like ovals.

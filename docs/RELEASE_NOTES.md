@@ -1,5 +1,21 @@
 # Release notes
 
+## 0.7.0 — Game Performance Overlay (test build)
+
+* Settings → Game Performance Overlay (off by default): compact or detailed panel, corner, opacity, FPS graph, reset.
+  In the game, long-press Report to hide/show it. It never takes touches.
+* Game FPS is measured where game frames reach the display: X DAMAGE reports of the X screen (after the game,
+  cnc-ddraw and Wine), with frame time, 60 s average/minimum and 1 % low. CI: 519 counted vs. 519 frames numbered by
+  a test program in 20 s; 18.1 vs 18.0 fps through cnc-ddraw. "Shown on phone" and the screen refresh rate are
+  separate, labelled metrics.
+* CPU (game + app, % of all cores), RAM (now, peak, trend), X screen, scaling, pipeline, sound (streams, buffer,
+  underruns, errors), battery, battery temperature, thermal status. Not measurable → N/A (total device CPU, the
+  game's own resolution, CPU temperature).
+* Monitoring only while shown: stopped when off, hidden, paused, or the game ends. No new permission.
+* Unchanged: runtime r6, Wine/Box64, display and sound paths, touch mapping and timing, scaling, game files.
+* Tests: 26 new unit tests (183 in all); CI qemu step 4e (FPS accuracy) and FPS through cnc-ddraw in step 4d;
+  emulator: touches on the panel reach the game surface. docs/PERFORMANCE_OVERLAY.md.
+
 ## 0.6.1 — Display Scaling Mode (test build)
 
 * Settings → Display Scaling Mode: **Stretch to full screen (default)**, Preserve aspect ratio, Fill screen (crop),

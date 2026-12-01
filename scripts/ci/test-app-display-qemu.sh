@@ -162,7 +162,7 @@ python3 -I "$repo/runtime/display/check-fb.py" "$fb/Xvfb_screen0" none "$W/displ
 
 echo "== 4e. 0.7.0 Performance overlay: game FPS from X DAMAGE vs the program's own frame counter"
 timeout 600 java -cp "$W/classes" DisplayCli fps $D "$repo/scripts/ci/x11-abstract-bridge.py" 20 "$fb/Xvfb_screen0" 2> >(grep -v "^Picked up" >&2) | tee "$W/fps.txt"
-if [ "${PIPESTATUS[0]}" -eq 0 ] && grep -q "frame counter (±5 %): PASS" "$W/fps.txt"; then
+if [ "${PIPESTATUS[0]}" -eq 0 ] && grep -q "frame counter (+/-5 %): PASS" "$W/fps.txt"; then
   result overlay-fps "PASS ($(grep '^monitor frames' "$W/fps.txt" | cut -d';' -f1); $(grep '^program counter' "$W/fps.txt"); $(grep '^monitor: DAMAGE' "$W/fps.txt" | cut -d',' -f1))"
 else result overlay-fps "FAIL"; fi
 grep "display-test:" "$W/display-test.log" | grep -v " input " | head -8
