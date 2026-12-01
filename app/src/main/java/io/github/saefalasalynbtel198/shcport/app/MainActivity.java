@@ -46,8 +46,10 @@ public final class MainActivity extends Activity implements GameImporter.Listene
         super.onCreate(savedInstanceState);
         // Debug builds only: lets the CI emulator test open the (not exported) display test screen.
         String open = getIntent().getStringExtra("shc.open");
-        if (BuildConfig.DEBUG && savedInstanceState == null && "play".equals(open)) {
-            startActivity(new android.content.Intent(this, GameActivity.class));
+        if (BuildConfig.DEBUG && savedInstanceState == null && ("play".equals(open) || "overlay-test".equals(open))) {
+            android.content.Intent game = new android.content.Intent(this, GameActivity.class);
+            if ("overlay-test".equals(open)) game.putExtra("shc.overlay-test", "1");   // CI: overlay touch pass-through
+            startActivity(game);
         }
         if (BuildConfig.DEBUG && savedInstanceState == null && ("display-test".equals(open) || "game-launch".equals(open))) {
             startActivity(new android.content.Intent(this, DisplayTestActivity.class)

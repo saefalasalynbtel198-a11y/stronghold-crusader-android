@@ -37,6 +37,7 @@ import io.github.saefalasalynbtel198.shcport.core.InputAction;
 import io.github.saefalasalynbtel198.shcport.core.SessionLifecycle;
 import io.github.saefalasalynbtel198.shcport.core.TouchMouseMapper;
 import io.github.saefalasalynbtel198.shcport.core.DisplayResolution;
+import io.github.saefalasalynbtel198.shcport.core.OverlaySettings;
 import io.github.saefalasalynbtel198.shcport.core.ScalingMode;
 import io.github.saefalasalynbtel198.shcport.core.ViewportTransform;
 import io.github.saefalasalynbtel198.shcport.core.X11DisplayPlan;
@@ -61,6 +62,14 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     private boolean resumed;
     private int pauses, resumes;
     private boolean attachedSource;
+    // Performance overlay (0.7.0): shown and measured only while enabled, not hidden, and the game runs
+    private PerformanceOverlayView perfView;
+    private PerformanceMonitor perfMonitor;
+    private DisplayTestSession perfSession;
+    private OverlaySettings perfSettings = OverlaySettings.DEFAULTS;
+    private boolean perfHidden;
+    /** Debug builds, started with --es shc.overlay-test 1 (CI): the panel shown without a game, touches logged. */
+    private boolean overlayTest;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -84,7 +93,12 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         rightToggle = small("Right", v -> setRightMode(!surface.rightMode()));
         bar.addView(rightToggle);
         bar.addView(small("Keys", v -> surface.showKeyboard()));
-        bar.addView(small("Report", v -> copyReport()));
+        Button report = small("Report", v -> copyReport());
+        report.setOnLongClickListener(v -> {
+            togglePerfHidden();
+            return true;
+        });
+        bar.addView(report);
         bar.addView(small("Exit", v -> confirmExit()));
 
         overlay = new TextView(this);
@@ -107,6 +121,9 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         game.addView(view, new FrameLayout.LayoutParams(-1, -1));
         game.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         game.addView(overlayBox, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        perfView = new PerformanceOverlayView(this);
+        game.addView(perfView);                  // above the game; never takes touches (display only)
+        overlayTest = BuildConfig.DEBUG && "1".equals(getIntent().getStringExtra("shc.overlay-test"));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
         root.setBackgroundColor(Color.BLACK);
@@ -271,6 +288,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     }
 
     private void restart() {
+        stopPerf();
         renderer.setSource(null);
         attachedSource = false;
         overlay.setText("Stopping the previous session…");
@@ -290,6 +308,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     }
 
     private void exitGame() {
+        stopPerf();
         renderer.setSource(null);
         view.requestRender();
         Toast.makeText(this, "Closing the game…", Toast.LENGTH_SHORT).show();
@@ -360,9 +379,70 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
             } else {
                 overlayBox.setVisibility(View.GONE);
             }
+            updatePerf();
             ui.postDelayed(this, 1000);
         }
     };
+
+    // ------------------------------------------------------------------------------------- performance overlay
+
+    /** Starts or stops the overlay's monitoring to match the settings, the in-game hide and the game state. */
+    private void updatePerf() {
+        if (overlayTest) {
+            perfView.apply(perfSettings.withEnabled(true).withDetailed(true).withGraph(true)
+                    .withCorner(OverlaySettings.Corner.TOP_LEFT));
+            perfView.setVisibility(View.VISIBLE);
+            perfView.show(new io.github.saefalasalynbtel198.shcport.core.PerfSnapshot());
+            if (perfView.getWidth() > 0) {
+                int[] loc = new int[2];
+                perfView.getLocationOnScreen(loc);
+                android.util.Log.i(ShcApplication.TAG, "overlay-test: panel on screen " + loc[0] + "," + loc[1] + "-"
+                        + (loc[0] + perfView.getWidth()) + "," + (loc[1] + perfView.getHeight()));
+            }
+            return;
+        }
+        DisplayTestSession s = app.playSession;
+        boolean running = resumed && s != null && s.state == DisplayTestSession.State.RUNNING && attachedSource;
+        boolean want = OverlaySettings.shouldMonitor(perfSettings, perfHidden, running);
+        if (want && (perfMonitor == null || perfSession != s)) {
+            stopPerf();
+            io.github.saefalasalynbtel198.shcport.core.AudioSettings a = app.audio;
+            float hz = getWindowManager().getDefaultDisplay().getRefreshRate();
+            PerformanceMonitor m = new PerformanceMonitor(this, s, renderer.stats, app.playAudio, a != null && a.enabled, hz, ui,
+                    p -> { if (perfMonitor != null && !perfMonitor.isStopped()) perfView.show(p); });
+            perfMonitor = m;
+            perfSession = s;
+            perfView.show(new io.github.saefalasalynbtel198.shcport.core.PerfSnapshot());
+            perfView.setVisibility(View.VISIBLE);
+            m.start();
+            s.log("performance overlay: monitoring started");
+        } else if (!want && perfMonitor != null) {
+            stopPerf();
+        }
+    }
+
+    private void stopPerf() {
+        PerformanceMonitor m = perfMonitor;
+        perfMonitor = null;
+        if (m != null) {
+            m.stop();
+            DisplayTestSession s = perfSession;
+            if (s != null) s.log("performance overlay: monitoring stopped");
+        }
+        perfSession = null;
+        if (!overlayTest) perfView.setVisibility(View.GONE);
+    }
+
+    /** Long press on Report: hide or show the overlay for this game (Settings keep it enabled). */
+    private void togglePerfHidden() {
+        if (!perfSettings.enabled) {
+            Toast.makeText(this, "Turn on the Performance overlay in Settings first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        perfHidden = !perfHidden;
+        Toast.makeText(this, perfHidden ? "Performance overlay hidden" : "Performance overlay shown", Toast.LENGTH_SHORT).show();
+        updatePerf();
+    }
 
     // ------------------------------------------------------------------------------------------------ lifecycle
 
@@ -386,6 +466,9 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
             if (s != null) s.log("game screen resumed (" + resumes + ")");
         }
         resumed = true;
+        perfSettings = new OverlaySettingsStore(this).load();   // changes in Settings apply on return
+        perfView.apply(perfSettings);
+        updatePerf();
         AudioBridge audio = app.playAudio;
         if (audio != null && !focusLost) audio.setPaused(false);
         Choreographer.getInstance().postFrameCallback(this);
@@ -394,6 +477,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     @Override
     protected void onPause() {
         resumed = false;
+        stopPerf();                              // nothing is measured while the game screen is not shown
         Choreographer.getInstance().removeFrameCallback(this);
         surface.releaseAll();
         AudioBridge audio = app.playAudio;
@@ -408,6 +492,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     @Override
     protected void onDestroy() {
         ui.removeCallbacks(tick);
+        stopPerf();
         renderer.setSource(null);
         super.onDestroy();
     }
@@ -562,6 +647,10 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
                 ids[i] = e.getPointerId(i);
                 xs[i] = e.getX(i);
                 ys[i] = e.getY(i);
+            }
+            if (overlayTest && (a == TouchMouseMapper.Action.DOWN || a == TouchMouseMapper.Action.UP)) {
+                android.util.Log.i(ShcApplication.TAG, "overlay-test: game surface got " + a + " at " + Math.round(xs[0]) + "," + Math.round(ys[0])
+                        + " (overlay " + perfView.getLeft() + "," + perfView.getTop() + "-" + perfView.getRight() + "," + perfView.getBottom() + ")");
             }
             send(mapper.onTouch(new TouchMouseMapper.Frame(a, e.getPointerId(e.getActionIndex()), ids, xs, ys, e.getEventTime())));
             ui.removeCallbacks(longPressCheck);

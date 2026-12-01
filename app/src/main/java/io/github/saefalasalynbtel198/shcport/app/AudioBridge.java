@@ -172,6 +172,33 @@ final class AudioBridge {
         status = "closed";
     }
 
+    /**
+     * Read-only summary for the Performance overlay: {streams open, max buffer ms, total underruns} and a state word
+     * ("OK", "muted", "waiting for the game", or "error …"). Changes nothing in the sound path.
+     */
+    String overlayState(int[] out) {
+        AudioSettings a = settings.get();
+        int open = 0, buffer = -1, underruns = 0;
+        String error = null;
+        synchronized (streams) {
+            for (Stream s : streams) {
+                int[] st = s.sink.overlayStats();
+                if (st[0] >= 0) {
+                    open++;
+                    buffer = Math.max(buffer, st[0]);
+                    underruns += Math.max(0, st[1]);
+                }
+                if (s.sink.error != null) error = s.sink.error;
+            }
+        }
+        out[0] = open;
+        out[1] = buffer;
+        out[2] = open > 0 ? underruns : -1;
+        if (error != null) return "error: " + error;
+        if (a.muted) return "muted";
+        return open > 0 ? "OK" : "waiting for the game";
+    }
+
     List<String> describe() {
         List<String> l = new ArrayList<>();
         AudioSettings a = settings.get();

@@ -105,6 +105,13 @@ final class AudioTrackSink implements PcmSink {
         track = null;
     }
 
+    /** For the Performance overlay (read only): {buffer ms, underruns}; {-1, -1} when no track is open. */
+    synchronized int[] overlayStats() {
+        if (track == null || rate == 0 || channels == 0) return new int[] {-1, -1};
+        int frames = bufferBytes / (channels * 2);
+        return new int[] {frames * 1000 / rate, track.getUnderrunCount()};
+    }
+
     synchronized String describe() {
         if (track == null) return rate == 0 ? "not opened" : "closed";
         int frames = channels > 0 ? bufferBytes / (channels * 2) : 0;

@@ -13,6 +13,7 @@ import java.util.Locale;
 
 import io.github.saefalasalynbtel198.shcport.core.ControlSettings;
 import io.github.saefalasalynbtel198.shcport.core.DisplayResolution;
+import io.github.saefalasalynbtel198.shcport.core.OverlaySettings;
 import io.github.saefalasalynbtel198.shcport.core.ScalingMode;
 
 /** Adjusts touch-control sensitivity. Changes are saved immediately. */
@@ -35,6 +36,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout col = Ui.column(this);
         col.addView(Ui.title(this, "Settings"));
         buildDisplay(col);
+        buildOverlay(col);
         buildSound(col);
         col.addView(Ui.heading(this, "Touch controls"));
         col.addView(Ui.muted(this, "Try changes on the touch-controls test screen. Defaults keep the original "
@@ -116,6 +118,62 @@ public final class SettingsActivity extends Activity {
         buildScaling(col, store);
         col.addView(Ui.button(this, "Restore default display (1024 × 768, Stretch to full screen)", v -> {
             store.restoreDefault();
+            build();
+        }));
+    }
+
+    /**
+     * Game Performance Overlay (0.7.0): saved at once; the game screen applies it when it is shown again. Off by
+     * default. While it is off nothing is measured.
+     */
+    private void buildOverlay(LinearLayout col) {
+        OverlaySettingsStore store = new OverlaySettingsStore(this);
+        final OverlaySettings[] cur = {store.load()};
+        java.util.function.Consumer<OverlaySettings> save = n -> {
+            cur[0] = n;
+            store.save(n);
+        };
+        col.addView(Ui.heading(this, "Game Performance Overlay"));
+        col.addView(Ui.muted(this, "A small panel over the game with game FPS (frames the game delivers to the "
+                + "display), frame time, CPU, RAM, display, sound and device status. Values that cannot be measured "
+                + "show N/A. It never takes touches. In the game, long-press Report to hide or show it."));
+        addSwitch(col, "Show the overlay while playing", cur[0].enabled, (b, on) -> save.accept(cur[0].withEnabled(on)));
+        addSwitch(col, "Detailed (all metrics; off = compact)", cur[0].detailed, (b, on) -> save.accept(cur[0].withDetailed(on)));
+        addSwitch(col, "FPS graph (last 60 s)", cur[0].graph, (b, on) -> save.accept(cur[0].withGraph(on)));
+        col.addView(Ui.body(this, "Position"));
+        android.widget.RadioGroup group = new android.widget.RadioGroup(this);
+        group.setOrientation(android.widget.RadioGroup.HORIZONTAL);
+        for (OverlaySettings.Corner c : OverlaySettings.Corner.values()) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(c.label);
+            rb.setTextColor(Ui.TEXT);
+            rb.setTag(c);
+            group.addView(rb);
+            if (c == cur[0].corner) rb.setChecked(true);
+        }
+        group.setOnCheckedChangeListener((g, id) -> {
+            View v = g.findViewById(id);
+            if (v != null) save.accept(cur[0].withCorner((OverlaySettings.Corner) v.getTag()));
+        });
+        col.addView(group);
+        final TextView op = Ui.body(this, "Background opacity: " + cur[0].opacity + " %");
+        col.addView(op);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(OverlaySettings.MAX_OPACITY - OverlaySettings.MIN_OPACITY);
+        bar.setProgress(cur[0].opacity - OverlaySettings.MIN_OPACITY);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                op.setText("Background opacity: " + (progress + OverlaySettings.MIN_OPACITY) + " %");
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) { }
+            @Override public void onStopTrackingTouch(SeekBar sb) {
+                save.accept(cur[0].withOpacity(sb.getProgress() + OverlaySettings.MIN_OPACITY));
+            }
+        });
+        col.addView(bar);
+        col.addView(Ui.button(this, "Reset overlay settings", v -> {
+            store.reset();
             build();
         }));
     }

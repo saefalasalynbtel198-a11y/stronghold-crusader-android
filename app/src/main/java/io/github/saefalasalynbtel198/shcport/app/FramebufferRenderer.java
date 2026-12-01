@@ -54,6 +54,8 @@ final class FramebufferRenderer implements GLSurfaceView.Renderer {
         volatile int viewWidth;
         volatile int viewHeight;
         volatile long uploadMicros;
+        /** New images drawn on the phone per second (picture changed; not the 250 ms refresh): overlay "Shown". */
+        volatile int newImagesPerSecond;
     }
 
     final Stats stats = new Stats();
@@ -75,6 +77,7 @@ final class FramebufferRenderer implements GLSurfaceView.Renderer {
     private final FrameStats drawn = new FrameStats();
     private final FrameStats uploads = new FrameStats();
     private final FrameStats content = new FrameStats();
+    private final FrameStats newImages = new FrameStats();
     private FloatBuffer quad;
     private int aPos;
     private int aTex;
@@ -146,6 +149,7 @@ final class FramebufferRenderer implements GLSurfaceView.Renderer {
         long sig = wholeFrame ? FrameProbe.signature(fb, mapped, 128, 96)
                 : DisplayTestPattern.bandSignature(fb, mapped) * 31 + counter;
         if (sig != lastSignature || now - lastUploadMs >= 250) {
+            if (sig != lastSignature) newImages.add(now);
             long t0 = System.nanoTime();
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture);
             GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, fb.strideWidth(), fb.height,
@@ -182,6 +186,7 @@ final class FramebufferRenderer implements GLSurfaceView.Renderer {
         stats.displayFps = drawn.perSecond(now);
         stats.uploadsPerSecond = uploads.perSecond(now);
         stats.contentFps = content.perSecond(now);
+        stats.newImagesPerSecond = newImages.perSecond(now);
         if (!wholeFrame && now - lastCheckMs >= 1000) {
             lastCheckMs = now;
             DisplayTestPattern.Check c = DisplayTestPattern.checkQuadrants(fb, mapped);
