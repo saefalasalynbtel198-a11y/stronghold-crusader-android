@@ -1,6 +1,10 @@
 # Built-in Runtime r6 (0.8.0)
 
-Status: implemented and CI-tested. **Not verified on the phone yet.** Branch `feature/embedded-runtime-r6`
+Status: implemented and CI-tested (run 47170422306, all jobs green; APK `SHC-Port-0.8.0.apk`, 187,922,805 bytes,
+SHA-256 `0521a23dee548bb2ea1a1e2ef3e05c772c9d82e527a224579a37b02442fe3501`). **Not verified on the phone yet.**
+The qemu job needed two re-runs: once a hang after the sound step (cancelled after 55 min), once the existing
+DirectDraw pre-check at 1280×960 saw no picture in its 10 s window — the same intermittent check seen in 0.7.0;
+both unrelated to the runtime, whose 4,774 files matched in every attempt. Branch `feature/embedded-runtime-r6`
 (from 0.7.0 `9a5273b`). Recovery points: 0.7.0 `9a5273b`, 0.6.1 `768cfe9`, 0.6.0 `82b0adf`, 0.5.1 `6e1ef56`.
 
 **One APK → install → open → runtime prepared automatically → import the game → play.**
@@ -15,7 +19,7 @@ Status: implemented and CI-tested. **Not verified on the phone yet.** Branch `fe
 | Source | "Runtime components" run 44911670217, artifact `shc-runtime-package` (14710845090) — the package verified on the phone on 2026-11-21. Not rebuilt or modified. |
 | Index | `assets/runtime/shc-runtime.index`: size and SHA-256 of all 4,774 files, made at build time by the app's own code (`RuntimeIndex.fromZip`) from the verified package; 102 symlinks and 59 executables from the package's own manifest |
 | Unpacked | 813,379,062 bytes (775 MB) in the app's private storage |
-| APK | about 188 MB (187,922,805 bytes for the first 0.8.0 CI build) |
+| APK | about 188 MB (187,922,805 bytes) |
 
 No game data is in the APK; the user still imports their own Stronghold Crusader.
 

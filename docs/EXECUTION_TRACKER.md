@@ -222,6 +222,8 @@ Last updated: 2026-11-20 (BUILD 2 device report 2: glibc patched for Android sec
    0.8.0 (branch feature/embedded-runtime-r6): runtime r6 built into the APK (pinned SHA-256 da15d44c…, stored),
    prepared automatically on first launch with per-file verification, staged activation, checks, recovery.
    CI: qemu suite on the built-in path (all 4774 files match), emulator first-launch lifecycle. Device test pending.
+   0.8.0 CI: run 47170422306 green (qemu re-run twice for unrelated intermittent steps). APK 187,922,805 bytes,
+   SHA-256 0521a23d…3501. Emulator: prepared in ~9.6 s, reused, recovered, repaired, user data unchanged.
 1. Owner: install app 0.3.5-dev.1 (keep runtime r6), Runtime → Display test → Start, check the screen, pause/resume,
    let it run a few minutes, Stop, Copy report; send the report and a phone screenshot.
 2. Agent: analyse the device report; step 3.3 (touch input) only after step 3.2 passes on the device.
