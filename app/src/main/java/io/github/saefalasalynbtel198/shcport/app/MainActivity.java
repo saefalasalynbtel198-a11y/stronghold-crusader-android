@@ -34,6 +34,9 @@ public final class MainActivity extends Activity implements GameImporter.Listene
 
     private TextView gameStatus;
     private TextView runtimeStatus;
+    private TextView runtimeError;
+    private ProgressBar runtimeProgress;
+    private Button runtimeRetry;
     private TextView importStatus;
     private ProgressBar progress;
     private Button importButton;
@@ -82,7 +85,17 @@ public final class MainActivity extends Activity implements GameImporter.Listene
         col.addView(Ui.heading(this, "2. Runtime"));
         runtimeStatus = Ui.body(this, "");
         col.addView(runtimeStatus);
-        col.addView(Ui.button(this, "Runtime: install / self-test", v -> startActivity(new Intent(this, RuntimeActivity.class))));
+        runtimeProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        runtimeProgress.setMax(100);
+        runtimeProgress.setVisibility(android.view.View.GONE);
+        col.addView(runtimeProgress);
+        runtimeError = Ui.muted(this, "");
+        runtimeError.setVisibility(android.view.View.GONE);
+        col.addView(runtimeError);
+        runtimeRetry = Ui.button(this, "Retry runtime preparation", v -> app.runtime().prepareAgain());
+        runtimeRetry.setVisibility(android.view.View.GONE);
+        col.addView(runtimeRetry);
+        col.addView(Ui.button(this, "Runtime: details / self-test", v -> startActivity(new Intent(this, RuntimeActivity.class))));
 
         col.addView(Ui.heading(this, "3. Play"));
         playButton = Ui.button(this, "Start Game", v -> startGame());
@@ -111,12 +124,32 @@ public final class MainActivity extends Activity implements GameImporter.Listene
     protected void onResume() {
         super.onResume();
         app.importer().setListener(this);
+        app.runtime().addListener(runtimeListener);
+        app.runtime().ensure();
         refresh();
     }
+
+    /** Runtime section: progress while the built-in runtime is prepared, then its state; Retry after a failure. */
+    private RuntimePreparer.Phase lastRuntimePhase;
+    private final RuntimePreparer.Listener runtimeListener = p -> {
+        if (isFinishing()) return;
+        boolean working = p.phase == RuntimePreparer.Phase.PREPARING || p.phase == RuntimePreparer.Phase.CHECKING;
+        runtimeStatus.setText(p.message);
+        runtimeProgress.setVisibility(p.phase == RuntimePreparer.Phase.PREPARING ? android.view.View.VISIBLE : android.view.View.GONE);
+        runtimeProgress.setProgress(p.percent);
+        runtimeError.setText(p.error == null ? "" : p.error);
+        runtimeError.setVisibility(p.error == null ? android.view.View.GONE : android.view.View.VISIBLE);
+        runtimeRetry.setVisibility(p.phase == RuntimePreparer.Phase.FAILED && !p.isBusy() ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (!working && p.phase != lastRuntimePhase) {
+            lastRuntimePhase = p.phase;
+            refresh();                          // Start Game depends on the runtime being ready
+        }
+    };
 
     @Override
     protected void onPause() {
         app.importer().setListener(null);
+        app.runtime().removeListener(runtimeListener);
         super.onPause();
     }
 
@@ -159,7 +192,6 @@ public final class MainActivity extends Activity implements GameImporter.Listene
     private void refresh() {
         updateButtons();
         RuntimeStatus rs = new RuntimeStatus(app.paths());
-        runtimeStatus.setText(rs.describe());
         if (app.importer().isRunning()) return;
         gameStatus.setText("Checking imported files…");
         final File gameDir = app.paths().gameDir();
@@ -185,7 +217,7 @@ public final class MainActivity extends Activity implements GameImporter.Listene
         AppPaths p = app.paths();
         RuntimeLayout rt = new RuntimeLayout(p.runtimeDir());
         GameReadiness.Facts f = new GameReadiness.Facts();
-        f.runtimeInstalled = rs.isInstalled();
+        f.runtimeInstalled = app.runtime().isReady() && rs.isInstalled();
         f.runtimeHasX11 = rt.hasX11();
         f.runtimeHasCncDdraw = rt.cncDdraw().isFile();
         f.runtimeHasDdrawTest = rt.guiSmoke().isFile();

@@ -3,8 +3,12 @@ plugins {
 }
 
 // Version is defined once here; CI and release workflows read it via `gradle -q printVersion`.
-def appVersionName = '0.7.0'
-def appVersionCode = 23
+def appVersionName = '0.8.0'
+def appVersionCode = 24
+
+// The runtime built into the APK (0.8.0): pinned in app/embedded-runtime.properties; CI embeds exactly that package.
+def embeddedRuntime = new Properties()
+file('embedded-runtime.properties').withInputStream { embeddedRuntime.load(it) }
 
 android {
     // Windows test programs built by CI with mingw-w64 (app/winsrc, see .github/workflows/android-build.yml);
@@ -30,6 +34,8 @@ android {
         // CI's update test builds a second APK with a higher version code (-PshcVersionCodeBump=1); never delivered.
         versionCode appVersionCode + (project.findProperty('shcVersionCodeBump') ?: '0').toString().toInteger()
         versionName appVersionName
+        buildConfigField 'String', 'EMBEDDED_RUNTIME_VERSION', "\"${embeddedRuntime.getProperty('version')}\""
+        buildConfigField 'String', 'EMBEDDED_RUNTIME_SHA256', "\"${embeddedRuntime.getProperty('sha256')}\""
         // No native code in BUILD 1. When the runtime lands, it is arm64-v8a only (see ARCHITECTURE.md).
     }
 
@@ -79,6 +85,11 @@ android {
 
     buildFeatures {
         buildConfig true
+    }
+
+    // The runtime package is already a zip: stored as is (no second compression), streamed at first launch.
+    androidResources {
+        noCompress += ['zip']
     }
 
     compileOptions {

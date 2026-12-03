@@ -62,6 +62,8 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     private boolean resumed;
     private int pauses, resumes;
     private boolean attachedSource;
+    /** Why Start Game cannot start now (runtime not ready), shown instead of "Starting…". */
+    private String startBlocked;
     // Performance overlay (0.7.0): shown and measured only while enabled, not hidden, and the game runs
     private PerformanceOverlayView perfView;
     private PerformanceMonitor perfMonitor;
@@ -175,6 +177,12 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
 
     private void start() {
         // Display Resolution (Settings): "Device" needs the size of the game view, known after the first layout
+        RuntimePreparer rp = app.runtime();
+        if (!rp.isReady()) {                     // never start on a runtime that is not prepared and verified
+            startBlocked = "Runtime not ready: " + rp.message + (rp.error == null ? "" : "\n" + rp.error);
+            return;
+        }
+        startBlocked = null;
         DisplaySettingsStore display = new DisplaySettingsStore(this);
         DisplayResolution.Mode mode = display.load();
         if (mode == DisplayResolution.Mode.DEVICE && (surface.getWidth() == 0 || surface.getHeight() == 0)) return;
@@ -369,7 +377,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
                 again.setVisibility(View.VISIBLE);
                 overlayBox.setVisibility(View.VISIBLE);
             } else if (s == null) {
-                overlay.setText("Starting…");
+                overlay.setText(startBlocked != null ? startBlocked : "Starting…");
                 again.setVisibility(View.GONE);
                 overlayBox.setVisibility(View.VISIBLE);
             } else if (s.state != DisplayTestSession.State.RUNNING) {

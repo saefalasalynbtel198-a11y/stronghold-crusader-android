@@ -68,6 +68,7 @@ public final class DiagnosticsActivity extends Activity {
                 new StatFs(p.internalRoot().getPath()).getAvailableBytes() >> 20));
         sb.append("Game folder: ").append(p.gameDir()).append(p.gameDir().isDirectory() ? "" : " (not imported)").append('\n');
         sb.append("Runtime: ").append(new RuntimeStatus(p).isInstalled() ? "installed" : "not installed").append('\n');
+        sb.append("Runtime state: ").append(((ShcApplication) getApplication()).runtime().describe()).append('\n');
         sb.append("Saves found: ").append(new SaveManager(this, p).listSaves().size()).append('\n');
 
         File crash = p.crashLog();

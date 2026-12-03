@@ -48,6 +48,9 @@ public final class RuntimeActivity extends Activity {
     private Button wineTest;
     private Button displayTest;
     private Button gameLaunchTest;
+    private Button verify;
+    private Button repair;
+    private final RuntimePreparer.Listener listener = p -> refresh();
     private volatile boolean busy;
 
     @Override
@@ -56,17 +59,24 @@ public final class RuntimeActivity extends Activity {
         app = (ShcApplication) getApplication();
         LinearLayout col = Ui.column(this);
         col.addView(Ui.title(this, "Runtime (Wine + Box64)"));
-        col.addView(Ui.muted(this, "Install the runtime package (shc-runtime-*.zip from the project's "
-                + "\"Runtime components\" GitHub Actions run), then run the self-test. The self-test does not "
-                + "start the game; it checks that this device can execute the runtime."));
+        col.addView(Ui.muted(this, "Runtime r6 is built into the app and prepared automatically on first launch "
+                + "(verified file by file, then checked). Nothing to download or install. The self-test does not start "
+                + "the game; it checks that this device can execute the runtime. Installing a different runtime "
+                + "package by hand is for development only."));
         status = Ui.body(this, "");
         col.addView(status);
-        install = Ui.button(this, "Install runtime package…", v -> pick());
+        install = Ui.button(this, "Install a different runtime package… (development)", v -> pick());
         selfTest = Ui.button(this, "Run self-test", v -> runSelfTest());
         wineTest = Ui.button(this, "Run Wine tests (BUILD 3)", v -> runWineTests());
         col.addView(Ui.row(this, install, selfTest, wineTest,
                 Ui.button(this, "Copy report", v -> copyReport()),
                 Ui.button(this, "Remove runtime", v -> removeRuntime())));
+        verify = Ui.button(this, "Verify runtime files (all, slow)", v -> verifyFiles());
+        repair = Ui.button(this, "Prepare built-in runtime again (repair / restore)", v -> {
+            app.runtime().prepareAgain();
+            report.setText("Preparing the built-in runtime again; progress on the start screen and here.");
+        });
+        col.addView(Ui.row(this, verify, repair));
         displayTest = Ui.button(this, "Display test (BUILD 3 step 3.2)…",
                 v -> startActivity(new Intent(this, DisplayTestActivity.class)));
         col.addView(displayTest);
@@ -82,8 +92,12 @@ public final class RuntimeActivity extends Activity {
     private void refresh() {
         RuntimeLayout rt = new RuntimeLayout(app.paths().runtimeDir());
         String v = readVersion(rt);
-        status.setText(rt.looksInstalled() ? "Installed: " + v : "Not installed.");
-        install.setEnabled(!busy);
+        RuntimePreparer rp = app.runtime();
+        boolean preparing = rp.isBusy();
+        status.setText((rt.looksInstalled() ? "Installed: " + v : "Not installed.") + "\n" + rp.describe());
+        install.setEnabled(!busy && !preparing);
+        verify.setEnabled(!busy && !preparing && rt.looksInstalled());
+        repair.setEnabled(!busy && !preparing && rp.index != null && !app.playLife.active());
         selfTest.setEnabled(!busy && rt.looksInstalled());
         wineTest.setEnabled(!busy && rt.looksInstalled() && rt.peSmoke32().isFile());
         displayTest.setEnabled(!busy);   // the screen itself explains a missing r6 runtime
@@ -123,6 +137,49 @@ public final class RuntimeActivity extends Activity {
                 Toast.makeText(this, m, Toast.LENGTH_LONG).show();
             });
         }, "runtime-install").start();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        app.runtime().addListener(listener);
+    }
+
+    @Override
+    protected void onPause() {
+        app.runtime().removeListener(listener);
+        super.onPause();
+    }
+
+    /** Full check of every runtime file against the built-in index (sizes and SHA-256). */
+    private void verifyFiles() {
+        RuntimePreparer rp = app.runtime();
+        if (rp.index == null) {
+            report.setText("This app build has no built-in runtime index to verify against.");
+            return;
+        }
+        setBusy(true);
+        report.setText("Verifying every runtime file…");
+        new Thread(() -> {
+            String text;
+            try {
+                long t0 = System.currentTimeMillis();
+                java.util.List<String> problems = new io.github.saefalasalynbtel198.shcport.core.BuiltInRuntime(app.paths().internalRoot())
+                        .verifyInstalled(rp.index, (s, d, p) -> main.post(() -> status.setText("Verifying… " + p + "%")));
+                text = problems.isEmpty()
+                        ? "All " + rp.index.files.size() + " runtime files match the built-in package (" + rp.index.version + ", "
+                                + (System.currentTimeMillis() - t0) / 1000 + " s)."
+                        : "Runtime files differ from the built-in package:\n" + String.join("\n", problems)
+                                + "\n\nTap \"Prepare built-in runtime again\" to repair (the game and settings are not touched).";
+            } catch (Exception e) {
+                text = "Verification failed: " + e.getMessage();
+            }
+            final String t = text;
+            main.post(() -> {
+                setBusy(false);
+                report.setText(t);
+            });
+        }, "runtime-verify").start();
     }
 
     private void removeRuntime() {

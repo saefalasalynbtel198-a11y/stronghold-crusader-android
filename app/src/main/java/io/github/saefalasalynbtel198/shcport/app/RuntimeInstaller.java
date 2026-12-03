@@ -70,6 +70,10 @@ public final class RuntimeInstaller {
                 progress.update("Linking Box64 to the patched glibc loader…");
                 ElfInterp.patch(box64, new RuntimeLayout(target).loader().getPath());
             }
+            // marks it as installed by hand: the built-in runtime (0.8.0) leaves it alone until "Prepare again"
+            new io.github.saefalasalynbtel198.shcport.core.BuiltInRuntime.Marker(m.version,
+                    io.github.saefalasalynbtel198.shcport.core.RuntimeIndex.sha256(tmpZip), 0, 0, "", "not run", "manual",
+                    System.currentTimeMillis()).write(new File(staging, io.github.saefalasalynbtel198.shcport.core.BuiltInRuntime.MARKER));
             if (target.exists()) AppPaths.deleteTree(target, internal);
             if (!staging.renameTo(target)) throw new IOException("Cannot move runtime into place");
             return m.version;
