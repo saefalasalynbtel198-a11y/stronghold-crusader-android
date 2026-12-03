@@ -686,7 +686,11 @@ public final class DisplayCli {
         // 0.6.1 Display Scaling Mode (Android transform; cnc-ddraw stretches too only for Stretch on a non-4:3 screen)
         io.github.saefalasalynbtel198.shcport.core.ScalingMode mode = a.length > 11 ? io.github.saefalasalynbtel198.shcport.core.ScalingMode.fromKey(a[11]) : io.github.saefalasalynbtel198.shcport.core.ScalingMode.PRESERVE;
         boolean ddStretch = io.github.saefalasalynbtel198.shcport.core.CncDdrawConfig.stretchesGame(mode, sc[0], sc[1]);
-        String tag = a[8] + "-game-" + a[9] + (mode == io.github.saefalasalynbtel198.shcport.core.ScalingMode.PRESERVE ? "" : "-" + mode.key);
+        // 0.9.0 performance experiments ("baseline" or e.g. "all-cores"), as Settings → Performance applies them
+        io.github.saefalasalynbtel198.shcport.core.PerfExperiments px = new io.github.saefalasalynbtel198.shcport.core.PerfExperiments();
+        if (a.length > 12) for (String k : a[12].split("\\+")) for (io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X x : io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.values())
+            if (x.key.equals(k)) px = px.with(x, true);
+        String tag = a[8] + "-game-" + a[9] + (mode == io.github.saefalasalynbtel198.shcport.core.ScalingMode.PRESERVE ? "" : "-" + mode.key) + (px.isBaseline() ? "" : "-" + px.key());
         File dir = new File(work, tag);
         dir.mkdirs();
         int bad = 0;
@@ -723,7 +727,7 @@ public final class DisplayCli {
         java.nio.file.Files.copy(testExe.toPath(), new File(game, exe).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         io.github.saefalasalynbtel198.shcport.core.WineLaunchPlan plan = io.github.saefalasalynbtel198.shcport.core.WineLaunchPlan
                 .build(rt, prefix, game, exe, tmp, d, Arrays.asList(String.valueOf(g[0]), String.valueOf(g[1]), "1500"));
-        io.github.saefalasalynbtel198.shcport.core.CncDdrawConfig cfg = new io.github.saefalasalynbtel198.shcport.core.CncDdrawConfig().forScreen(sc[0], sc[1]).forScaling(mode, sc[0], sc[1]);
+        io.github.saefalasalynbtel198.shcport.core.CncDdrawConfig cfg = px.applyIni(new io.github.saefalasalynbtel198.shcport.core.CncDdrawConfig().forScreen(sc[0], sc[1]).forScaling(mode, sc[0], sc[1]));
         io.github.saefalasalynbtel198.shcport.core.GameSetup.Result sr = io.github.saefalasalynbtel198.shcport.core.GameSetup.prepare(plan, cfg);
         boolean def = sc[0] == X11DisplayPlan.WIDTH && sc[1] == X11DisplayPlan.HEIGHT;
         boolean iniOk = sr.ok && (def ? !cfg.toIni().contains("inject_resolution")
@@ -744,6 +748,11 @@ public final class DisplayCli {
         ProcessBuilder pb = new ProcessBuilder(plan.argv).directory(plan.workingDirectory).redirectErrorStream(true).redirectOutput(log);
         pb.environment().remove("LD_LIBRARY_PATH");
         pb.environment().putAll(plan.envWith(io.github.saefalasalynbtel198.shcport.core.WineLaunchPlan.WINEDEBUG_PLAY));
+        java.util.Map<String, String> xenv = new java.util.LinkedHashMap<>();
+        px.applyEnv(xenv);
+        pb.environment().putAll(xenv);
+        if (!px.isBaseline()) System.out.println("[" + tag + "] experiments " + px.key() + ": ini singlecpu=" + cfg.get("singlecpu")
+                + " maxfps=" + cfg.get("maxfps") + ", env " + xenv);
         long t0 = System.currentTimeMillis();
         Process p = pb.start();
         p.getOutputStream().close();
@@ -802,6 +811,9 @@ public final class DisplayCli {
             // where the program's own rate is known it must agree (+/-10 % + 1 frame/s; the two 20 s windows differ a little)
             boolean agree = prog <= 0 || Math.abs(frames / 20.0 - prog) <= prog * 0.10 + 1;
             boolean fpsOk = frames > 0 && !ft.isAlive() && agree;
+            // 0.9.0: which CPUs the game's threads may use (cnc-ddraw singlecpu → SetProcessAffinityMask → Wine → Linux)
+            System.out.println("[" + tag + "] info: game threads' allowed CPUs (runner has " + Runtime.getRuntime().availableProcessors()
+                    + "): " + gameAffinity("Stronghold Crusader.exe"));
             System.out.println("[" + tag + "] check game frames measured through cnc-ddraw/Wine (DAMAGE)"
                     + (prog > 0 ? " agree with the program's own rate" : "") + ": " + (fpsOk ? "PASS" : "FAIL"));
             if (!fpsOk) bad++;
@@ -903,6 +915,34 @@ public final class DisplayCli {
     }
 
     // ------------------------------------------------------------------------------------------------ 0.7.0
+
+    /** Distinct Cpus_allowed_list values of all threads of processes whose command line contains {@code needle}. */
+    private static String gameAffinity(String needle) {
+        java.util.Map<String, Integer> lists = new java.util.TreeMap<>();
+        int procs = 0;
+        String[] pids = new File("/proc").list();
+        if (pids == null) return "no /proc";
+        for (String pid : pids) {
+            if (!pid.matches("\\d+")) continue;
+            try {
+                String cl = new String(java.nio.file.Files.readAllBytes(new File("/proc/" + pid + "/cmdline").toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8).replace('\0', ' ');
+                if (!cl.contains(needle) || cl.contains("DisplayCli")) continue;
+                procs++;
+                String[] tids = new File("/proc/" + pid + "/task").list();
+                if (tids == null) continue;
+                for (String tid : tids) {
+                    String st = new String(java.nio.file.Files.readAllBytes(new File("/proc/" + pid + "/task/" + tid + "/status").toPath()),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    String l = io.github.saefalasalynbtel198.shcport.core.ResourceMath.cpusAllowed(st);
+                    lists.merge(String.valueOf(l), 1, Integer::sum);
+                }
+            } catch (Exception ignored) {
+                // process ended
+            }
+        }
+        return procs + " process(es), threads by allowed CPUs " + lists;
+    }
 
     /** The ddraw test program's latest "N frames at T ms" line: {N, T}, or null. */
     private static long[] progress(File log) throws java.io.IOException {
