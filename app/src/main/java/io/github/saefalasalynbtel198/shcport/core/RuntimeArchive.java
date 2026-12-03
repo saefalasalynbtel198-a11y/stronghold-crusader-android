@@ -148,18 +148,28 @@ public final class RuntimeArchive {
                 if (progress != null) progress.onFile(rel, total);
             }
 
-            for (Map.Entry<String, String> l : manifest.symlinks.entrySet()) {
-                File link = inside(root, l.getKey());
-                File parent = link.getParentFile();
-                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create " + parent);
-                Files.createSymbolicLink(link.toPath(), Paths.get(l.getValue()));
-            }
-            for (String x : manifest.executables) {
-                File f = inside(root, x);
-                if (!f.isFile()) throw new IOException("Executable listed but missing: " + x);
-                if (!f.setExecutable(true, true)) throw new IOException("Cannot mark executable: " + x);
-            }
+            applyManifest(root, manifest);
             return manifest;
+        }
+    }
+
+    /**
+     * Creates the manifest's symlinks and marks its executables (owner only), after every file has been written.
+     * Shared by the manual installer and the built-in runtime (0.8.0) so both lay out the runtime identically.
+     */
+    public static void applyManifest(File root, Manifest manifest) throws IOException {
+        root = root.getCanonicalFile();
+        for (Map.Entry<String, String> l : manifest.symlinks.entrySet()) {
+            File link = inside(root, l.getKey());
+            if (link.exists() || Files.isSymbolicLink(link.toPath())) throw new IOException("Symlink path already exists: " + l.getKey());
+            File parent = link.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create " + parent);
+            Files.createSymbolicLink(link.toPath(), Paths.get(l.getValue()));
+        }
+        for (String x : manifest.executables) {
+            File f = inside(root, x);
+            if (!f.isFile()) throw new IOException("Executable listed but missing: " + x);
+            if (!f.setExecutable(true, true)) throw new IOException("Cannot mark executable: " + x);
         }
     }
 
@@ -187,7 +197,7 @@ public final class RuntimeArchive {
         return target;
     }
 
-    private static File inside(File root, String rel) throws IOException {
+    static File inside(File root, String rel) throws IOException {
         File f = new File(root, rel);
         String rootPath = root.getPath() + File.separator;
         // Normalise lexically: parents were created by us and are never symlinks at this point.
@@ -196,7 +206,7 @@ public final class RuntimeArchive {
         return f;
     }
 
-    private static byte[] readAll(InputStream in, int limit) throws IOException {
+    static byte[] readAll(InputStream in, int limit) throws IOException {
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         byte[] b = new byte[8192];
         int n;

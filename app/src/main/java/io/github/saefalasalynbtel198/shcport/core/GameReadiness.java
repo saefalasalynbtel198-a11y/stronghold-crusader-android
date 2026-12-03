@@ -40,7 +40,8 @@ public final class GameReadiness {
     public static GameReadiness evaluate(Facts f) {
         List<String> c = new ArrayList<>();
         String block = null;
-        block = check(c, block, f.runtimeInstalled, "Runtime installed", "Install the runtime package (Runtime screen).");
+        block = check(c, block, f.runtimeInstalled, "Runtime ready (built in, verified)",
+                "Wait until the runtime is ready (section 2: it is prepared automatically on first launch).");
         block = check(c, block, !f.runtimeInstalled || f.runtimeHasX11 && f.runtimeHasCncDdraw && f.runtimeHasDdrawTest,
                 "Runtime has the display server, cnc-ddraw and the DirectDraw check (r6 or newer)",
                 "This runtime is too old: install runtime r6 or newer.");

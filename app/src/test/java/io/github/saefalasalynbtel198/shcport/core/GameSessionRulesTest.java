@@ -32,7 +32,7 @@ public class GameSessionRulesTest {
     public void eachMissingRequirementDisablesStartGame() {
         GameReadiness.Facts f = ready();
         f.runtimeInstalled = false;
-        assertBlocked(f, "Install the runtime");
+        assertBlocked(f, "until the runtime is ready");      // 0.8.0: prepared automatically, not installed by hand
         f = ready();
         f.runtimeHasCncDdraw = false;
         assertBlocked(f, "runtime is too old");
