@@ -38,6 +38,17 @@ public final class PerfSnapshot {
     public double batteryTempC = Double.NaN;
     public String thermal;                   // Android thermal status name, null if not available
     public boolean throttling;
+    // 0.9.0 pipeline diagnostics
+    public java.util.List<String> topThreads;  // busiest game threads: "name 98% cpu0 [0]"
+    public String gameAffinity;              // CPUs the busiest game thread may run on, e.g. "0" or "0-7"
+    public boolean pinnedOneCore;
+    public String coreFreqs;                 // per cluster: "0-3 1.8/2.0 GHz"
+    public double xvfbWriteKiBps = -1, xvfbFaultsPerSec = -1;
+    public long dirtyKiB = -1, writebackKiB = -1;
+    public double uploadMs = -1;             // app: GPU upload of one new image
+    public double overlayCostMs = -1;        // overlay's own CPU, ms per second
+    public String experiments;               // "baseline" or the active experiments
+    public String benchmark;                 // benchmark log state
 
     public static Level fpsLevel(double fps) {
         if (fps < 0) return Level.NONE;
@@ -63,22 +74,33 @@ public final class PerfSnapshot {
         List<String> l = new ArrayList<>();
         FrameTimeline.Stats f = frames;
         l.add("Game FPS    " + fps() + (fpsUnavailable != null ? " (" + fpsUnavailable + ")" : "  (frames to display)"));
-        l.add("Frame time  " + ms(f == null ? -1 : f.frameTimeMs));
-        l.add("Avg / Min   " + num1(f == null ? -1 : f.avgFps) + " / " + (f == null || f.minFps < 0 ? "N/A" : String.valueOf(f.minFps))
-                + (f != null && f.seconds > 0 ? "  (" + f.seconds + " s)" : ""));
+        l.add("Frame time  " + ms(f == null ? -1 : f.frameTimeMs) + (f != null && f.frames >= 2 ? String.format(Locale.ROOT,
+                "  (mean %.1f, p95 %.0f, p99 %.0f, max %.0f)", f.meanFrameTimeMs, f.p95FrameTimeMs, f.p99FrameTimeMs, f.maxFrameTimeMs) : ""));
+        l.add("Avg/Med/Min " + num1(f == null ? -1 : f.avgFps) + " / " + num1(f == null ? -1 : f.medianFps) + " / "
+                + (f == null || f.minFps < 0 ? "N/A" : String.valueOf(f.minFps))
+                + (f != null && f.seconds > 0 ? "  (" + f.seconds + " s, " + f.frames + " frames)" : ""));
+        if (f != null && f.frames >= 2) l.add("Hitches     " + f.spikes50 + " over 50 ms, " + f.spikes100 + " over 100 ms (last 60 s)");
         l.add("1% low      " + (f == null || f.low1Fps < 0 ? "N/A" + (f != null && f.totalFrames > 0 ? " (needs 100 frames)" : "") : num1(f.low1Fps)));
         l.add("Shown       " + (shownPerSecond < 0 ? "N/A" : shownPerSecond + " new images/s") + "  screen " + hz(refreshHz));
         l.add("CPU         " + pct(cpuPercent) + (cores > 0 ? " of " + cores + " cores" : "") + " (game+app"
                 + (processes >= 0 ? ", " + processes + " Wine proc" : "") + ")  total " + pct(totalCpuPercent));
+        if (topThreads != null && !topThreads.isEmpty()) l.add("Threads     " + String.join("  ", topThreads));
+        if (gameAffinity != null) l.add("Game CPUs   allowed " + gameAffinity + (pinnedOneCore ? "  (PINNED TO ONE CORE)" : ""));
+        if (coreFreqs != null) l.add("Core MHz    " + coreFreqs);
         l.add("RAM         " + mb(ramKiB) + "  peak " + mb(peakKiB) + "  " + trend());
         l.add("Display     X " + or(xScreen) + "  game " + or(gameResolution) + "  " + or(scaling));
-        l.add("Pipeline    " + or(pipeline));
+        l.add("Pipeline    " + or(pipeline) + (uploadMs >= 0 ? String.format(Locale.ROOT, ", upload %.1f ms", uploadMs) : ""));
+        l.add("Xvfb        storage writes " + (xvfbWriteKiBps < 0 ? "N/A" : String.format(Locale.ROOT, "%.0f KB/s", xvfbWriteKiBps))
+                + ", faults " + (xvfbFaultsPerSec < 0 ? "N/A" : String.format(Locale.ROOT, "%.0f/s", xvfbFaultsPerSec))
+                + "  dirty " + (dirtyKiB < 0 ? "N/A" : (dirtyKiB / 1024) + " MB") + " writeback " + (writebackKiB < 0 ? "N/A" : (writebackKiB / 1024) + " MB"));
         l.add("Audio       " + or(audio) + (audioStreams >= 0 ? ", " + audioStreams + " stream(s)" : "")
                 + (audioBufferMs >= 0 ? ", buffer " + audioBufferMs + " ms" : "")
                 + (audioUnderruns >= 0 ? ", " + audioUnderruns + " underruns" : ""));
         l.add("Device      battery " + (batteryPercent < 0 ? "N/A" : batteryPercent + "%") + "  "
                 + (Double.isNaN(batteryTempC) ? "N/A" : String.format(Locale.ROOT, "%.1f °C", batteryTempC)) + " (battery)  thermal "
                 + or(thermal) + (throttling ? "  THROTTLING" : ""));
+        l.add("Overlay     " + (overlayCostMs < 0 ? "cost N/A" : String.format(Locale.ROOT, "cost %.1f ms CPU/s", overlayCostMs))
+                + "  experiments " + or(experiments) + (benchmark != null ? "  benchmark " + benchmark : ""));
         return l;
     }
 
@@ -87,7 +109,8 @@ public final class PerfSnapshot {
         if (audio != null && !audio.equals("OK") && !audio.equals("off") && !audio.equals("muted")
                 && !audio.startsWith("waiting")) b.append("Audio: ").append(audio).append("  ");
         if (audioUnderruns > 0) b.append("Underruns ").append(audioUnderruns).append("  ");
-        if (throttling) b.append("THERMAL: ").append(thermal);
+        if (throttling) b.append("THERMAL: ").append(thermal).append("  ");
+        if (pinnedOneCore) b.append("Game on 1 core (").append(gameAffinity).append(")");
         return b.toString().trim();
     }
 

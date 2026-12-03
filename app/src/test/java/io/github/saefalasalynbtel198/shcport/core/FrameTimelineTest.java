@@ -122,4 +122,33 @@ public class FrameTimelineTest {
         assertEquals(0, s.avgFps, 0);
         assertEquals(300, s.totalFrames);
     }
+
+    /** 0.9.0: mean/longest/percentile frame times, hitch counts, median FPS, sample count. */
+    @Test
+    public void frameTimeDistributionAndHitches() {
+        FrameTimeline t = new FrameTimeline(1024, 768);
+        long ms = 0;
+        for (int i = 1; i <= 1000; i++) {              // 20 ms frames; every 200th frame a 180 ms hitch, every 100th a 70 ms one
+            ms += i % 200 == 0 ? 180 : i % 100 == 0 ? 70 : 20;
+            t.onDamage(ms, 1024, 768);
+        }
+        FrameTimeline.Stats s = t.stats(ms);
+        assertEquals(1000, s.frames);
+        assertEquals(180, s.maxFrameTimeMs, 0);
+        assertEquals(10, s.spikes50);                  // 5 x 70 ms + 5 x 180 ms
+        assertEquals(5, s.spikes100);
+        assertEquals(20, s.p95FrameTimeMs, 0);
+        assertEquals(70, s.p99FrameTimeMs, 0);         // the 99th percentile of 999 intervals is the 990th smallest
+        assertEquals((ms - 20) / 999.0, s.meanFrameTimeMs, 1e-9);
+        assertTrue(s.medianFps >= 45 && s.medianFps <= 50);
+        assertTrue(s.low1Fps > 5 && s.low1Fps < 10);   // the slowest 1 % (9 intervals): 5 x 180 + 4 x 70 ms
+    }
+
+    @Test
+    public void percentileNearestRank() {
+        long[] v = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+        assertEquals(100, FrameTimeline.percentile(v, 99), 0);
+        assertEquals(50, FrameTimeline.percentile(v, 50), 0);
+        assertEquals(-1, FrameTimeline.percentile(new long[0], 50), 0);
+    }
 }

@@ -87,4 +87,35 @@ public class PerfSnapshotTest {
         assertEquals(PerfSnapshot.Level.POOR, PerfSnapshot.fpsLevel(19));
         assertEquals(PerfSnapshot.Level.NONE, PerfSnapshot.fpsLevel(-1));
     }
+
+    /** 0.9.0: frame-time distribution, hitches, threads, affinity warning, pipeline and overlay cost lines. */
+    @Test
+    public void diagnosticsLines() {
+        FrameTimeline t = new FrameTimeline(1024, 768);
+        long ms = 0;
+        for (int i = 1; i <= 300; i++) {
+            ms += i % 100 == 0 ? 150 : 20;
+            t.onDamage(ms, 1024, 768);
+        }
+        PerfSnapshot p = new PerfSnapshot();
+        p.frames = t.stats(ms);
+        p.topThreads = java.util.Arrays.asList("Stronghold Cr 99% cpu0", "wine64 12% cpu0");
+        p.gameAffinity = "0";
+        p.pinnedOneCore = true;
+        p.coreFreqs = "0-3 1800/2000  4-6 2400/2800  7 3000/3200";
+        p.uploadMs = 1.25;
+        p.xvfbWriteKiBps = 12;
+        p.overlayCostMs = 2.4;
+        p.experiments = "baseline";
+        String d = String.join("\n", p.detailed());
+        assertTrue(d, d.contains("max 150"));
+        assertTrue(d, d.contains("Hitches     3 over 50 ms, 3 over 100 ms"));
+        assertTrue(d, d.contains("Threads     Stronghold Cr 99% cpu0  wine64 12% cpu0"));
+        assertTrue(d, d.contains("Game CPUs   allowed 0  (PINNED TO ONE CORE)"));
+        assertTrue(d, d.contains("Core MHz    0-3 1800/2000"));
+        assertTrue(d, d.contains("upload 1.3 ms") || d.contains("upload 1.2 ms"));
+        assertTrue(d, d.contains("storage writes 12 KB/s, faults N/A"));
+        assertTrue(d, d.contains("cost 2.4 ms CPU/s  experiments baseline"));
+        assertTrue(String.join("|", p.compact()).contains("Game on 1 core (0)"));
+    }
 }

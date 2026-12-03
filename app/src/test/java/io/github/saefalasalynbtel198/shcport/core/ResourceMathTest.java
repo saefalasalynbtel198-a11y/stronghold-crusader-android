@@ -55,4 +55,30 @@ public class ResourceMathTest {
         m.add(32_000, -1);                                // a process gone: ignored, not zero
         assertEquals(100 * 1024, m.currentKiB());
     }
+
+    @Test
+    public void threadsAffinityIoAndMeminfo() {
+        // /proc/[pid]/task/[tid]/stat of a Wine thread (fields as the kernel writes them; comm with spaces)
+        // fields 3..24 here, 25..38 from the loop, then 39 (processor), 40, 41
+        StringBuilder f = new StringBuilder("4242 (Stronghold Cr) R 1 1 1 0 -1 4194560 100 0 0 0 1500 250 0 0 20 0 9 0 100 1 1");
+        for (int i = 24; i <= 38 - 1; i++) f.append(" 0");
+        f.append(" 0 0 0");
+        String stat = f.toString();
+        ResourceMath.ThreadStat t = ResourceMath.threadFromStat(stat);
+        assertEquals("Stronghold Cr", t.name);
+        assertEquals(1750, t.ticks);
+        assertEquals(0, t.cpu);
+        String withCpu = stat.substring(0, stat.length() - " 0 0 0".length()) + " 6 0 0";   // processor = field 39
+        assertEquals(6, ResourceMath.threadFromStat(withCpu).cpu);
+        assertEquals(null, ResourceMath.threadFromStat("garbage"));
+        assertEquals("0", ResourceMath.cpusAllowed("Name:\tx\nCpus_allowed:\t1\nCpus_allowed_list:\t0\n"));
+        assertEquals(1, ResourceMath.cpuCount("0"));
+        assertEquals(8, ResourceMath.cpuCount("0-7"));
+        assertEquals(5, ResourceMath.cpuCount("0-3,6"));
+        assertEquals(-1, ResourceMath.cpuCount(null));
+        assertEquals(12345, ResourceMath.ioWriteBytes("rchar: 1\nwchar: 2\nread_bytes: 0\nwrite_bytes: 12345\n"));
+        assertEquals(-1, ResourceMath.ioWriteBytes(null));
+        assertEquals(812, ResourceMath.meminfoKiB("MemTotal: 1 kB\nDirty:             812 kB\nWriteback:  0 kB\n", "Dirty"));
+        assertEquals(0, ResourceMath.meminfoKiB("Dirty: 812 kB\nWriteback:  0 kB\n", "Writeback"));
+    }
 }

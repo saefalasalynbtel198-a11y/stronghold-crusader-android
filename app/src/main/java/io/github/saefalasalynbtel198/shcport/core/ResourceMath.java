@@ -66,6 +66,89 @@ public final class ResourceMath {
         }
     }
 
+    /** One thread from /proc/[pid]/task/[tid]/stat: name, utime+stime ticks, CPU it last ran on. */
+    public static final class ThreadStat {
+        public final String name;
+        public final long ticks;
+        public final int cpu;
+
+        ThreadStat(String name, long ticks, int cpu) {
+            this.name = name;
+            this.ticks = ticks;
+            this.cpu = cpu;
+        }
+    }
+
+    /** Parses a thread's stat line, or null. */
+    public static ThreadStat threadFromStat(String stat) {
+        if (stat == null) return null;
+        int open = stat.indexOf('('), close = stat.lastIndexOf(')');
+        if (open < 0 || close < open || close + 2 >= stat.length()) return null;
+        String[] f = stat.substring(close + 2).trim().split("\\s+");
+        if (f.length < 37) return null;
+        try {
+            // fields after ")": state(3) ... utime(14)=f[11], stime(15)=f[12], processor(39)=f[36]
+            return new ThreadStat(stat.substring(open + 1, close), Long.parseLong(f[11]) + Long.parseLong(f[12]), Integer.parseInt(f[36]));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** "Cpus_allowed_list:\t0-3,6" from /proc/[pid]/task/[tid]/status, or null. */
+    public static String cpusAllowed(String status) {
+        if (status == null) return null;
+        for (String l : status.split("\n")) {
+            if (l.startsWith("Cpus_allowed_list:")) return l.substring(l.indexOf(':') + 1).trim();
+        }
+        return null;
+    }
+
+    /** Number of CPUs in a list such as "0-3,6", or -1. */
+    public static int cpuCount(String list) {
+        if (list == null || list.isEmpty()) return -1;
+        int n = 0;
+        try {
+            for (String part : list.split(",")) {
+                String[] r = part.trim().split("-");
+                n += r.length == 1 ? 1 : Integer.parseInt(r[1]) - Integer.parseInt(r[0]) + 1;
+            }
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+        return n;
+    }
+
+    /** "write_bytes: N" from /proc/[pid]/io, or -1. */
+    public static long ioWriteBytes(String io) {
+        if (io == null) return -1;
+        for (String l : io.split("\n")) {
+            if (l.startsWith("write_bytes:")) {
+                try {
+                    return Long.parseLong(l.substring(12).trim());
+                } catch (NumberFormatException e) {
+                    return -1;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** A value in kB from /proc/meminfo ("Dirty:", "Writeback:"), or -1. */
+    public static long meminfoKiB(String meminfo, String key) {
+        if (meminfo == null) return -1;
+        for (String l : meminfo.split("\n")) {
+            if (l.startsWith(key + ":")) {
+                String[] f = l.substring(key.length() + 1).trim().split("\\s+");
+                try {
+                    return Long.parseLong(f[0]);
+                } catch (NumberFormatException e) {
+                    return -1;
+                }
+            }
+        }
+        return -1;
+    }
+
     /** Memory now, peak and trend over the last 30 s (samples about once a second). */
     public static final class MemoryTrend {
         static final long SPAN_MS = 30_000;

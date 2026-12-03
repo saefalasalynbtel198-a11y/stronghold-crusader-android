@@ -1,0 +1,89 @@
+package io.github.saefalasalynbtel198.shcport.core;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Settings → Performance experiments (0.9.0). Each switch changes exactly one documented setting for the game,
+ * applied at the next Start Game; all off = the configuration of 0.8.0 (byte-identical ddraw.ini and environment).
+ * Nothing here changes runtime files. Defaults change only after measurements on the phone show a gain.
+ */
+public final class PerfExperiments {
+    public enum X {
+        /** cnc-ddraw singlecpu=false: no SetProcessAffinityMask(1), so Wine does not pin the game to CPU 0. */
+        ALL_CORES("all-cores", "Let the game use all CPU cores", "cnc-ddraw singlecpu=false (default true pins the game to CPU 0)"),
+        /** Box64 BOX64_DYNAREC_CALLRET=1: native call/return optimisation of translated code. */
+        CALLRET("callret", "Box64: faster calls (CALLRET=1)", "BOX64_DYNAREC_CALLRET=1 (Box64 0.3.8, documented)"),
+        /** Box64 BOX64_DYNAREC_BIGBLOCK=3: larger translation blocks. */
+        BIGBLOCK("bigblock3", "Box64: bigger code blocks (BIGBLOCK=3)", "BOX64_DYNAREC_BIGBLOCK=3 (Box64 0.3.8, documented)"),
+        /** cnc-ddraw maxfps=0: no frame limiter in cnc-ddraw. */
+        NO_LIMITER("no-limiter", "cnc-ddraw: no frame limiter", "cnc-ddraw maxfps=0 (default 60)");
+
+        public final String key, label, detail;
+
+        X(String key, String label, String detail) {
+            this.key = key;
+            this.label = label;
+            this.detail = detail;
+        }
+    }
+
+    private final Map<X, Boolean> on = new LinkedHashMap<>();
+
+    public PerfExperiments() {
+        for (X x : X.values()) on.put(x, false);
+    }
+
+    public boolean isOn(X x) { return on.get(x); }
+
+    public PerfExperiments with(X x, boolean v) {
+        PerfExperiments p = copy();
+        p.on.put(x, v);
+        return p;
+    }
+
+    private PerfExperiments copy() {
+        PerfExperiments p = new PerfExperiments();
+        p.on.putAll(on);
+        return p;
+    }
+
+    public boolean isBaseline() { return !on.containsValue(true); }
+
+    /** "baseline" or the active experiments, e.g. "all-cores+callret" (benchmark lines, reports). */
+    public String key() {
+        List<String> k = new ArrayList<>();
+        for (X x : X.values()) if (on.get(x)) k.add(x.key);
+        return k.isEmpty() ? "baseline" : String.join("+", k);
+    }
+
+    /** The game's Wine/Box64 environment with the active experiments (other keys untouched). */
+    public void applyEnv(Map<String, String> env) {
+        if (on.get(X.CALLRET)) env.put("BOX64_DYNAREC_CALLRET", "1");
+        if (on.get(X.BIGBLOCK)) env.put("BOX64_DYNAREC_BIGBLOCK", "3");
+    }
+
+    /** cnc-ddraw settings with the active experiments. */
+    public CncDdrawConfig applyIni(CncDdrawConfig c) {
+        if (on.get(X.ALL_CORES)) c.set("singlecpu", "false");
+        if (on.get(X.NO_LIMITER)) c.set("maxfps", "0");
+        return c;
+    }
+
+    public Map<String, String> toMap() {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (X x : X.values()) m.put("x." + x.key, String.valueOf(on.get(x)));
+        return m;
+    }
+
+    public static PerfExperiments fromMap(Map<String, ?> m) {
+        PerfExperiments p = new PerfExperiments();
+        for (X x : X.values()) {
+            Object v = m.get("x." + x.key);
+            p.on.put(x, v instanceof Boolean ? (Boolean) v : "true".equals(String.valueOf(v)));
+        }
+        return p;
+    }
+}

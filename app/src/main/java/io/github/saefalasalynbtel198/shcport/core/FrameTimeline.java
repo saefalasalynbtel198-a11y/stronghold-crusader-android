@@ -115,6 +115,22 @@ public final class FrameTimeline {
             int b = (int) ((nowMs - w[i]) / 1000);
             if (b >= 0 && b < secs) s.history[secs - 1 - b]++;
         }
+        s.frames = n;
+        if (n >= 2) {
+            // frame intervals of the window: mean, longest, percentiles, hitches (0.9.0)
+            long[] iv = new long[n - 1];
+            for (int i = 1; i < n; i++) iv[i - 1] = w[i] - w[i - 1];
+            long[] sorted = iv.clone();
+            Arrays.sort(sorted);
+            s.meanFrameTimeMs = (w[n - 1] - w[0]) / (double) (n - 1);
+            s.maxFrameTimeMs = sorted[sorted.length - 1];
+            s.p95FrameTimeMs = percentile(sorted, 95);
+            s.p99FrameTimeMs = percentile(sorted, 99);
+            for (long v : iv) {
+                if (v > 50) s.spikes50++;
+                if (v > 100) s.spikes100++;
+            }
+        }
         if (firstFrame < 0) return s;
         // only whole seconds since the first frame count for average and minimum
         long since = nowMs - Math.max(firstFrame, from);
@@ -128,6 +144,9 @@ public final class FrameTimeline {
             s.avgFps = sum / (double) whole;
             s.minFps = min;
             s.seconds = whole;
+            int[] b = Arrays.copyOfRange(s.history, secs - whole, secs);
+            Arrays.sort(b);
+            s.medianFps = whole % 2 == 1 ? b[whole / 2] : (b[whole / 2 - 1] + b[whole / 2]) / 2.0;
         }
         // 1 % low: the average frame time of the slowest 1 % of frame intervals, as FPS (needs 100 intervals)
         if (n >= 101) {
@@ -159,5 +178,18 @@ public final class FrameTimeline {
         public double low1Fps = -1;
         public int intervals;
         public int[] history = new int[0];
+        /** 0.9.0: frames in the window, mean/longest/95th/99th-percentile interval, intervals over 50 and 100 ms. */
+        public int frames;
+        public double meanFrameTimeMs = -1, maxFrameTimeMs = -1, p95FrameTimeMs = -1, p99FrameTimeMs = -1;
+        public int spikes50, spikes100;
+        /** Median of the per-second counts over the whole seconds of the window. */
+        public double medianFps = -1;
+    }
+
+    /** Nearest-rank percentile of sorted values. */
+    static double percentile(long[] sorted, int p) {
+        if (sorted.length == 0) return -1;
+        int rank = (int) Math.ceil(p / 100.0 * sorted.length);
+        return sorted[Math.max(0, Math.min(sorted.length - 1, rank - 1))];
     }
 }
