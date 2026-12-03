@@ -351,6 +351,8 @@ final class DisplayTestSession {
     /** Play mode: Display Scaling Mode for this session (Android transform; cnc-ddraw only for Stretch on a non-4:3 screen). */
     volatile ScalingMode scaling = ScalingMode.PRESERVE;
     private String iniKey = "";
+    /** Play mode: Settings → Performance experiments for this session (0.9.0; all off = 0.8.0). */
+    volatile io.github.saefalasalynbtel198.shcport.core.PerfExperiments experiments = new io.github.saefalasalynbtel198.shcport.core.PerfExperiments();
     private Runnable onXvfbReadyLater;
 
     /**
@@ -394,6 +396,10 @@ final class DisplayTestSession {
         set(State.STARTING_WINE, "Preparing the game in the Wine prefix (the game folder is not changed)");
         int sw = screenW > 0 ? screenW : X11DisplayPlan.WIDTH, sh = screenH > 0 ? screenH : X11DisplayPlan.HEIGHT;
         CncDdrawConfig cfg = new CncDdrawConfig().forScreen(sw, sh).forScaling(play ? scaling : ScalingMode.PRESERVE, sw, sh);
+        if (play) {
+            experiments.applyIni(cfg);
+            if (!experiments.isBaseline()) log("performance experiments: " + experiments.key());
+        }
         iniKey = Integer.toHexString(cfg.toIni().hashCode());
         if (CncDdrawConfig.stretchesGame(play ? scaling : ScalingMode.PRESERVE, sw, sh)) {
             log("Display Scaling Mode " + scaling.label + " on a " + sw + "x" + sh + " screen: cnc-ddraw stretches the game picture too (maintas=false)");
@@ -504,6 +510,9 @@ final class DisplayTestSession {
     }
 
     private long gameStartMs;
+
+    /** SystemClock.uptimeMillis() when the game process started (0 before). */
+    long gameStartedAtMs() { return gameStartMs; }
 
     /** "WxH" from the XWD header of Xvfb's framebuffer file, or why it could not be read. */
     private static String framebufferSize(File f) {
@@ -777,6 +786,7 @@ final class DisplayTestSession {
         StringBuilder r = new StringBuilder(play ? "SHC Port " + BuildConfig.VERSION_NAME + " game session (Start Game)\n"
                 : "SHC port game launch test — diagnostic\n");
         r.append("Result: ").append(state).append(error != null ? " — " + error : "").append('\n');
+        if (play) r.append("Performance experiments: ").append(experiments.key()).append('\n');
         r.append("Game executable: ").append(gameExe == null ? "-" : gameExe.name + " — " + gameExe.classification.support
                 + " (" + gameExe.classification.label + ")").append('\n');
         r.append("Game files check (before/after): ").append(gameFilesCheck).append('\n');

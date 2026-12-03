@@ -194,6 +194,10 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         s.requestedScreen = DisplayResolution.resolve(mode, surface.getWidth(), surface.getHeight(),
                 DisplaySettingsStore.totalMemory(this));
         s.scaling = display.loadScaling();       // Display Scaling Mode: fixed for this session
+        // Settings → Performance experiments (0.9.0; all off = 0.8.0): ddraw.ini via the session, Box64 via the env
+        io.github.saefalasalynbtel198.shcport.core.PerfExperiments px = new PerfSettingsStore(this).experiments();
+        s.experiments = px;
+        px.applyEnv(s.extraGameEnv);
         surface.setGameSize(X11DisplayPlan.WIDTH, X11DisplayPlan.HEIGHT, ScalingMode.PRESERVE);
         startSound(s);
         app.playSession = s;
@@ -333,9 +337,25 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         AudioBridge audio = app.playAudio;
         String sound = audio == null ? "Sound: off or not available\n" : String.join("\n", audio.describe()) + "\n";
         if (in != null) text = "Input: " + in.status + ", " + in.sent + " events sent\n" + sound + text;
+        text = text + benchmarkTail();
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cm.setPrimaryClip(ClipData.newPlainText("SHC Port game report", text));
         Toast.makeText(this, "Report copied (also saved in the app's logs)", Toast.LENGTH_SHORT).show();
+    }
+
+    /** The last lines of the benchmark log (Settings → Performance), for the report. */
+    private String benchmarkTail() {
+        java.io.File f = PerfSettingsStore.benchmarkFile(app.paths());
+        if (!f.isFile()) return "";
+        try {
+            java.util.List<String> lines = java.nio.file.Files.readAllLines(f.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+            int from = Math.max(1, lines.size() - 30);
+            StringBuilder sb = new StringBuilder("\nBenchmark log (" + (lines.size() - 1) + " lines, last 30):\n").append(lines.get(0)).append('\n');
+            for (int i = from; i < lines.size(); i++) sb.append(lines.get(i)).append('\n');
+            return sb.toString();
+        } catch (Exception e) {
+            return "\nBenchmark log: " + e.getMessage() + "\n";
+        }
     }
 
     private final Runnable tick = new Runnable() {
@@ -417,7 +437,8 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
             io.github.saefalasalynbtel198.shcport.core.AudioSettings a = app.audio;
             float hz = getWindowManager().getDefaultDisplay().getRefreshRate();
             PerformanceMonitor m = new PerformanceMonitor(this, s, renderer.stats, app.playAudio, a != null && a.enabled, hz, ui,
-                    p -> { if (perfMonitor != null && !perfMonitor.isStopped()) perfView.show(p); });
+                    p -> { if (perfMonitor != null && !perfMonitor.isStopped()) perfView.show(p); }, s.experiments.key(),
+                    new PerfSettingsStore(this).benchmark() ? PerfSettingsStore.benchmarkFile(app.paths()) : null);
             perfMonitor = m;
             perfSession = s;
             perfView.show(new io.github.saefalasalynbtel198.shcport.core.PerfSnapshot());

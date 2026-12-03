@@ -56,9 +56,16 @@ final class PerformanceMonitor {
     private volatile X11FrameMonitor frames;
     private volatile LocalSocket socket;
     private volatile String fpsUnavailable = "connecting";
+    // 0.9.0
+    private final String experiments;
+    private final File benchmarkFile;     // null = benchmark log off
+    private volatile int framesTid = -1;
 
     PerformanceMonitor(Context context, DisplayTestSession session, FramebufferRenderer.Stats renderStats, AudioBridge audio,
-                       boolean soundEnabled, float refreshHz, Handler ui, Consumer<PerfSnapshot> sink) {
+                       boolean soundEnabled, float refreshHz, Handler ui, Consumer<PerfSnapshot> sink, String experiments,
+                       File benchmarkFile) {
+        this.experiments = experiments;
+        this.benchmarkFile = benchmarkFile;
         this.context = context.getApplicationContext();
         this.session = session;
         this.renderStats = renderStats;
@@ -104,6 +111,7 @@ final class PerformanceMonitor {
     boolean isStopped() { return stopped; }
 
     private void frameLoop() {
+        framesTid = android.os.Process.myTid();
         int display = session.display();
         if (display < 0) {
             fpsUnavailable = "no display";
@@ -150,8 +158,21 @@ final class PerformanceMonitor {
     private double batteryTemp = Double.NaN;
     private String thermal;
     private boolean throttling;
+    // 0.9.0 diagnostics state
+    private int samplerTid = -1;
+    private final Map<String, Long> lastThreadTicks = new HashMap<>();
+    private List<Integer> gamePids = new ArrayList<>();
+    private int xvfbPid = -1;
+    private long lastXvfbWrite = -1, lastXvfbFaults = -1, lastOverlayTicks = -1;
+    private long dirtyKiB = -1, writebackKiB = -1;
+    private String coreFreqs;
+    private long[] maxFreq;
+    private int samples;
+    private static final String[] WINE_HELPERS = {"services.exe", "winedevice.exe", "plugplay.exe", "explorer.exe", "rpcss.exe",
+            "svchost.exe", "conhost.exe", "start.exe", "tabtip.exe", "wineboot.exe", "winemenubuilder.exe"};
 
     private void sampleLoop() {
+        samplerTid = android.os.Process.myTid();
         while (!stopped) {
             try {
                 PerfSnapshot p = sample();
@@ -191,6 +212,14 @@ final class PerformanceMonitor {
             List<Integer> found = ProcInfo.find("/x11/Xvfb", "/wine/bin/wine", "wineserver", ".exe", "box64");
             winePids = 0;
             for (int pid : found) if (!ProcInfo.cmdline(pid).contains("/x11/Xvfb")) winePids++;
+            List<Integer> games = new ArrayList<>();
+            xvfbPid = -1;
+            for (int pid : found) {
+                String cl = ProcInfo.cmdline(pid);
+                if (cl.contains("/x11/Xvfb")) xvfbPid = pid;
+                else if (cl.toLowerCase(java.util.Locale.ROOT).contains(".exe") && !isHelper(cl)) games.add(pid);
+            }
+            gamePids = games;
             found.add(android.os.Process.myPid());
             pids = found;
         }
@@ -247,9 +276,30 @@ final class PerformanceMonitor {
             p.audioUnderruns = a[2];
         }
         // device, every 5 s
-        if (now - lastDeviceMs >= 5000 || lastDeviceMs == 0) {
+        boolean slow = now - lastDeviceMs >= 5000 || lastDeviceMs == 0;
+        if (slow) {
             lastDeviceMs = now;
             readDevice();
+            readFreqAndMeminfo();
+        }
+        sampleThreads(p, elapsed);
+        sampleXvfb(p, elapsed);
+        p.coreFreqs = coreFreqs;
+        p.dirtyKiB = dirtyKiB;
+        p.writebackKiB = writebackKiB;
+        long up = renderStats.uploadMicros;
+        p.uploadMs = up > 0 ? up / 1000.0 : -1;
+        p.experiments = experiments;
+        // the overlay's own cost: CPU of its two threads per second
+        long ot = threadTicks(samplerTid) + Math.max(0, threadTicks(framesTid));
+        if (lastOverlayTicks >= 0 && elapsed > 0 && ot >= lastOverlayTicks) {
+            p.overlayCostMs = (ot - lastOverlayTicks) * 1000.0 / ProcInfo.CLOCK_TICKS / (elapsed / 1000.0);
+        }
+        lastOverlayTicks = ot;
+        samples++;
+        if (benchmarkFile != null) {
+            p.benchmark = "on (" + benchmarkLines + " lines)";
+            if (samples % 60 == 0 && p.frames != null && p.frames.seconds >= 50) writeBenchmark(p, now);
         }
         p.batteryPercent = battery;
         p.batteryTempC = batteryTemp;
@@ -278,6 +328,167 @@ final class PerformanceMonitor {
                 throttling = st >= PowerManager.THERMAL_STATUS_MODERATE;
             }
         }
+    }
+
+    private boolean isHelper(String cmdline) {
+        String c = cmdline.toLowerCase(java.util.Locale.ROOT);
+        for (String h : WINE_HELPERS) if (c.contains(h)) return true;
+        return false;
+    }
+
+    private static long threadTicks(int tid) {
+        if (tid <= 0) return -1;
+        ResourceMath.ThreadStat t = ResourceMath.threadFromStat(read("/proc/self/task/" + tid + "/stat"));
+        return t == null ? -1 : t.ticks;
+    }
+
+    /** The busiest threads of the game process(es): CPU % of one core, the core each last ran on, allowed CPUs. */
+    private void sampleThreads(PerfSnapshot p, long elapsed) {
+        Map<String, Long> seen = new HashMap<>();
+        List<Object[]> rows = new ArrayList<>();
+        for (int pid : gamePids) {
+            String[] tids = new File("/proc/" + pid + "/task").list();
+            if (tids == null) continue;
+            for (String tid : tids) {
+                ResourceMath.ThreadStat t = ResourceMath.threadFromStat(read("/proc/" + pid + "/task/" + tid + "/stat"));
+                if (t == null) continue;
+                String key = pid + "/" + tid;
+                seen.put(key, t.ticks);
+                Long before = lastThreadTicks.get(key);
+                if (before != null && elapsed > 0 && t.ticks >= before) {
+                    double pct = (t.ticks - before) * 100.0 / ProcInfo.CLOCK_TICKS / (elapsed / 1000.0);
+                    rows.add(new Object[] {pct, t, key});
+                }
+            }
+        }
+        lastThreadTicks.clear();
+        lastThreadTicks.putAll(seen);
+        rows.sort((a, b) -> Double.compare((Double) b[0], (Double) a[0]));
+        List<String> top = new ArrayList<>();
+        for (int i = 0; i < Math.min(3, rows.size()); i++) {
+            ResourceMath.ThreadStat t = (ResourceMath.ThreadStat) rows.get(i)[1];
+            String allowed = ResourceMath.cpusAllowed(read("/proc/" + rows.get(i)[2].toString().replace("/", "/task/") + "/status"));
+            if (i == 0) {
+                p.gameAffinity = allowed;
+                p.pinnedOneCore = ResourceMath.cpuCount(allowed) == 1 && ProcInfo.CPUS > 1;
+            }
+            top.add(String.format(java.util.Locale.ROOT, "%s %.0f%% cpu%d", t.name.trim(), (Double) rows.get(i)[0], t.cpu));
+        }
+        p.topThreads = top;
+    }
+
+    private void sampleXvfb(PerfSnapshot p, long elapsed) {
+        if (xvfbPid <= 0) return;
+        long w = ResourceMath.ioWriteBytes(read("/proc/" + xvfbPid + "/io"));
+        long f = majorFaults(read("/proc/" + xvfbPid + "/stat"));
+        if (elapsed > 0) {
+            if (w >= 0 && lastXvfbWrite >= 0 && w >= lastXvfbWrite) p.xvfbWriteKiBps = (w - lastXvfbWrite) / 1024.0 / (elapsed / 1000.0);
+            if (f >= 0 && lastXvfbFaults >= 0 && f >= lastXvfbFaults) p.xvfbFaultsPerSec = (f - lastXvfbFaults) / (elapsed / 1000.0);
+        }
+        lastXvfbWrite = w;
+        lastXvfbFaults = f;
+    }
+
+    /** majflt (field 12) from a stat line, or -1. */
+    static long majorFaults(String stat) {
+        if (stat == null) return -1;
+        int c = stat.lastIndexOf(')');
+        if (c < 0) return -1;
+        String[] f = stat.substring(c + 2).trim().split("\\s+");
+        try {
+            return f.length > 9 ? Long.parseLong(f[9]) : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** Per-cluster current/maximum core frequency (if Android lets the app read cpufreq) and dirty page totals. */
+    private void readFreqAndMeminfo() {
+        String mi = read("/proc/meminfo");
+        dirtyKiB = ResourceMath.meminfoKiB(mi, "Dirty");
+        writebackKiB = ResourceMath.meminfoKiB(mi, "Writeback");
+        int n = ProcInfo.CPUS;
+        if (maxFreq == null) {
+            maxFreq = new long[n];
+            for (int i = 0; i < n; i++) maxFreq[i] = num(read("/sys/devices/system/cpu/cpu" + i + "/cpufreq/cpuinfo_max_freq"));
+        }
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        boolean any = false;
+        while (i < n) {
+            int j = i;
+            while (j + 1 < n && maxFreq[j + 1] == maxFreq[i]) j++;
+            long cur = 0;
+            int got = 0;
+            for (int k = i; k <= j; k++) {
+                long c = num(read("/sys/devices/system/cpu/cpu" + k + "/cpufreq/scaling_cur_freq"));
+                if (c > 0) {
+                    cur = Math.max(cur, c);
+                    got++;
+                }
+            }
+            if (sb.length() > 0) sb.append("  ");
+            sb.append(i == j ? String.valueOf(i) : i + "-" + j).append(' ')
+                    .append(got == 0 ? "N/A" : String.valueOf(cur / 1000)).append('/')
+                    .append(maxFreq[i] > 0 ? String.valueOf(maxFreq[i] / 1000) : "N/A");
+            any |= got > 0 || maxFreq[i] > 0;
+            i = j + 1;
+        }
+        coreFreqs = any ? sb.toString() : "N/A (not readable)";
+    }
+
+    private static long num(String s) {
+        try {
+            return s == null ? -1 : Long.parseLong(s.trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- benchmark
+
+    private int benchmarkLines;
+    static final String BENCH_HEADER = "time,app,experiments,x_screen,scaling,minutes_since_start,seconds,avg_fps,median_fps,min_fps,"
+            + "low1_fps,mean_ms,p95_ms,p99_ms,max_ms,hitches_50ms,hitches_100ms,shown_per_s,cpu_pct_all_cores,top_thread,"
+            + "top_thread_pct,top_thread_cpu,game_cpus_allowed,ram_mb,battery_temp_c,thermal,audio,underruns,overlay_ms_per_s";
+
+    /** One line per minute: the statistics of the last 60 s and the conditions (benchmark mode, 0.9.0). */
+    private void writeBenchmark(PerfSnapshot p, long now) {
+        FrameTimeline.Stats f = p.frames;
+        String top = "", topPct = "", topCpu = "";
+        if (p.topThreads != null && !p.topThreads.isEmpty()) {
+            String[] t = p.topThreads.get(0).split(" ");
+            top = String.join(" ", java.util.Arrays.copyOf(t, t.length - 2)).replace(",", " ");
+            topPct = t[t.length - 2].replace("%", "");
+            topCpu = t[t.length - 1].replace("cpu", "");
+        }
+        long started = session.gameStartedAtMs();
+        String line = String.join(",", new SimpleDateFormatHolder().now(), io.github.saefalasalynbtel198.shcport.BuildConfig.VERSION_NAME,
+                experiments, String.valueOf(p.xScreen), String.valueOf(p.scaling).replace(",", " "),
+                started > 0 ? String.format(java.util.Locale.ROOT, "%.1f", (now - started) / 60000.0) : "",
+                String.valueOf(f.seconds), d1(f.avgFps), d1(f.medianFps), String.valueOf(f.minFps), d1(f.low1Fps), d1(f.meanFrameTimeMs),
+                d1(f.p95FrameTimeMs), d1(f.p99FrameTimeMs), d1(f.maxFrameTimeMs), String.valueOf(f.spikes50), String.valueOf(f.spikes100),
+                String.valueOf(p.shownPerSecond), d1(p.cpuPercent), top, topPct, topCpu, p.gameAffinity == null ? "" : p.gameAffinity.replace(",", ";"),
+                p.ramKiB < 0 ? "" : String.valueOf(p.ramKiB / 1024), Double.isNaN(p.batteryTempC) ? "" : d1(p.batteryTempC),
+                String.valueOf(p.thermal), String.valueOf(p.audio).replace(",", ";"), String.valueOf(p.audioUnderruns), d1(p.overlayCostMs));
+        try {
+            boolean head = !benchmarkFile.isFile();
+            //noinspection ResultOfMethodCallIgnored
+            benchmarkFile.getParentFile().mkdirs();
+            try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(benchmarkFile, true), StandardCharsets.UTF_8)) {
+                if (head) w.write(BENCH_HEADER + "\n");
+                w.write(line + "\n");
+            }
+            benchmarkLines++;
+        } catch (Exception ignored) {
+            // the overlay keeps working without the log
+        }
+    }
+
+    private static String d1(double v) { return v < 0 || Double.isNaN(v) ? "" : String.format(java.util.Locale.ROOT, "%.1f", v); }
+
+    private static final class SimpleDateFormatHolder {
+        String now() { return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()); }
     }
 
     static String thermalName(int st) {

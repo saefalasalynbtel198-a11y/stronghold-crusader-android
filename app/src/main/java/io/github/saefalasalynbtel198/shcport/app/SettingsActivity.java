@@ -37,6 +37,7 @@ public final class SettingsActivity extends Activity {
         col.addView(Ui.title(this, "Settings"));
         buildDisplay(col);
         buildOverlay(col);
+        buildPerformance(col);
         buildSound(col);
         col.addView(Ui.heading(this, "Touch controls"));
         col.addView(Ui.muted(this, "Try changes on the touch-controls test screen. Defaults keep the original "
@@ -176,6 +177,46 @@ public final class SettingsActivity extends Activity {
             store.reset();
             build();
         }));
+    }
+
+    /**
+     * Performance experiments and benchmark log (0.9.0). Each switch changes one documented setting for the game at the
+     * next Start Game; all off = the configuration of 0.8.0. Runtime files are never changed.
+     */
+    private void buildPerformance(LinearLayout col) {
+        PerfSettingsStore store = new PerfSettingsStore(this);
+        final io.github.saefalasalynbtel198.shcport.core.PerfExperiments[] cur = {store.experiments()};
+        col.addView(Ui.heading(this, "Performance experiments"));
+        col.addView(Ui.muted(this, "For measuring only: each switch changes one setting at the next Start Game. Turn on one "
+                + "at a time and compare with the benchmark log. All off = the tested configuration."));
+        for (io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X x : io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.values()) {
+            addSwitch(col, x.label, cur[0].isOn(x), (b, on) -> {
+                cur[0] = cur[0].with(x, on);
+                store.save(cur[0]);
+            });
+            col.addView(Ui.muted(this, "    " + x.detail));
+        }
+        col.addView(Ui.button(this, "All experiments off", v -> {
+            store.resetExperiments();
+            build();
+        }));
+        addSwitch(col, "Benchmark log (one line per minute while the overlay is shown)", store.benchmark(), (b, on) -> store.setBenchmark(on));
+        java.io.File f = PerfSettingsStore.benchmarkFile(((ShcApplication) getApplication()).paths());
+        col.addView(Ui.muted(this, "Saved in the app's logs; the game screen's Report copies the last 30 lines. "
+                + (f.isFile() ? "Now " + Math.max(0, countLines(f) - 1) + " lines." : "Empty.")));
+        col.addView(Ui.button(this, "Clear benchmark log", v -> {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+            build();
+        }));
+    }
+
+    private static int countLines(java.io.File f) {
+        try {
+            return java.nio.file.Files.readAllLines(f.toPath()).size();
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     /** Display Scaling Mode: how the game picture fits the game area (left of the side buttons). */
