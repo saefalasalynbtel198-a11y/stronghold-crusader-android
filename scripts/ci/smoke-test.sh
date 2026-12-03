@@ -63,6 +63,69 @@ grep -q "Status: ok" "$OUT/am-start.txt" || fail "activity did not start"
 sleep 6
 pid=$(app_pid) || fail "app process is not running after launch"
 
+# 0.8.0 built-in runtime on a fresh install: prepared automatically on first launch from the APK's own asset (no
+# download, no import). x86_64 emulator: the arm64 runtime cannot run, so its checks are skipped and the state is
+# UNCHECKED (on an arm64 phone they run); extraction, verification, activation, reuse and recovery are real.
+rt_log() { adb logcat -d -s ShcPort:I | grep "runtime: " > "$OUT/runtime-$1.txt"; cat "$OUT/runtime-$1.txt"; }
+wait_prepared() {   # $1 = label; waits for this start's preparation result
+  for _ in $(seq 1 120); do
+    adb logcat -d -s ShcPort:I | grep -qE "runtime: (prepared in|failed:)" && break
+    sleep 3
+  done
+  rt_log "$1"
+}
+cold_start() { adb logcat -c; adb shell am force-stop "$PKG"; adb shell am start -W -n "$PKG/$ACT" > /dev/null; }
+wait_prepared first-launch
+grep -q "runtime: preparing: runtime r6" "$OUT/runtime-first-launch.txt" || fail "built-in runtime not prepared on first launch"
+grep -q "runtime: prepared in .*runtime r6 (embedded).*checks skipped" "$OUT/runtime-first-launch.txt" || fail "built-in runtime preparation did not finish"
+rtfiles() { adb shell run-as "$PKG" sh -c "$1" | tr -d '\r'; }
+rtfiles 'cat files/runtime/.shc-runtime-ready' | tee "$OUT/runtime-marker.txt"
+grep -q "^payload.$(sed -n 's/^sha256=//p' app/embedded-runtime.properties)" "$OUT/runtime-marker.txt" || fail "ready marker does not name the pinned runtime"
+[ -z "$(rtfiles 'ls -d files/runtime.staging files/runtime.previous 2>/dev/null')" ] || fail "staging/previous left behind"
+n=$(rtfiles 'find files/runtime -type f | wc -l'); l=$(rtfiles 'find files/runtime -type l | wc -l')
+echo "runtime on the device: $n files, $l symlinks, $(rtfiles 'du -sk files/runtime' | cut -f1) KiB; $(rtfiles 'ls -l files/runtime/bin/box64')"
+rtfiles 'test -x files/runtime/bin/box64 && test -x files/runtime/wine/bin/wine && echo executables-ok' | grep -q executables-ok || fail "executable bits missing"
+
+# the user's data next to the runtime must never be touched by runtime preparation
+adb shell run-as "$PKG" sh -c 'mkdir -p files/game files/prefix/wine/drive_c && echo game > files/game/user-file.txt && echo save > files/prefix/wine/drive_c/save.sav && mkdir -p shared_prefs'
+userdata() { rtfiles 'cat files/game/user-file.txt files/prefix/wine/drive_c/save.sav; ls shared_prefs' | sha256sum | cut -c1-16; }
+ud_before=$(userdata)
+
+# second launch: reused, nothing extracted again
+cold_start; sleep 8; rt_log reuse
+grep -q "runtime: status: UNCHECKED" "$OUT/runtime-reuse.txt" || fail "prepared runtime not recognised on the next launch"
+! grep -q "runtime: preparing" "$OUT/runtime-reuse.txt" || fail "runtime extracted again on the second launch"
+
+# interrupted activation (only runtime.previous left): restored, not extracted again
+rtfiles 'mv files/runtime files/runtime.previous'
+cold_start; sleep 8; rt_log recover-activation
+grep -q "recovered: restored the previous runtime" "$OUT/runtime-recover-activation.txt" || fail "interrupted activation not recovered"
+! grep -q "runtime: preparing" "$OUT/runtime-recover-activation.txt" || fail "extracted again instead of restoring"
+
+# changed runtime file: detected at start and repaired by preparing again
+rtfiles 'echo x >> files/runtime/x11/Xvfb'
+cold_start; wait_prepared repair
+grep -q "status: NEEDS_PREPARATION: changed size: x11/Xvfb" "$OUT/runtime-repair.txt" || fail "changed runtime file not detected"
+grep -q "runtime: prepared in" "$OUT/runtime-repair.txt" || fail "damaged runtime not repaired"
+
+# killed in the middle of extraction: the next start cleans up and prepares again
+rtfiles 'rm files/runtime/.shc-runtime-ready'
+cold_start
+for _ in $(seq 1 60); do adb logcat -d -s ShcPort:I | grep -q "runtime: preparing" && break; sleep 1; done
+sleep 4
+adb shell am force-stop "$PKG"
+echo "staging after the kill: $(rtfiles 'ls -d files/runtime.staging files/runtime.previous 2>/dev/null' | tr '\n' ' ')"
+cold_start
+for _ in $(seq 1 120); do
+  adb logcat -d -s ShcPort:I | grep -qE "runtime: (prepared in|failed:|status: UNCHECKED)" && break
+  sleep 3
+done
+rt_log after-kill
+grep -qE "runtime: (prepared in|status: UNCHECKED)" "$OUT/runtime-after-kill.txt" || fail "no usable runtime after an interrupted preparation"
+[ -z "$(rtfiles 'ls -d files/runtime.staging files/runtime.previous 2>/dev/null')" ] || fail "staging/previous left behind after recovery"
+[ "$(userdata)" = "$ud_before" ] || fail "runtime preparation changed the user's game files, saves or settings"
+echo "Built-in runtime: prepared on first launch, reused, recovered, repaired; the user's data unchanged."
+
 # Lifecycle: background, then foreground again.
 adb shell input keyevent KEYCODE_HOME
 sleep 3
@@ -106,10 +169,10 @@ adb shell am start -S -W -n "$PKG/$ACT" > /dev/null
 sleep 6
 adb logcat -d -s ShcPort:I > "$OUT/main-start-game.txt"
 grep "Start Game" "$OUT/main-start-game.txt" | tail -1
-grep "Start Game" "$OUT/main-start-game.txt" | tail -1 | grep -q "Start Game disabled: Install the runtime" \
-  || fail "Start Game not disabled with the runtime reason"
+grep "Start Game" "$OUT/main-start-game.txt" | tail -1 | grep -q "Start Game disabled: Wait until the runtime is ready" \
+  || fail "Start Game not disabled with the runtime reason (x86_64: the runtime is extracted but cannot run)"
 
-# Game screen (Start Game): opens, the start fails cleanly without a runtime and says why; the app stays alive
+# Game screen (Start Game): opens, does not start on a runtime that is not ready (x86_64) and says why; the app stays alive
 adb shell am start -S -W -n "$PKG/$ACT" --es shc.open play > "$OUT/am-start-play.txt"
 sleep 8
 adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|ResumedActivity" | tee "$OUT/play-resumed.txt"
@@ -117,7 +180,7 @@ grep -q "GameActivity" "$OUT/play-resumed.txt" || fail "game screen did not open
 app_pid > /dev/null || fail "app process died on the game screen"
 adb shell uiautomator dump /sdcard/play-ui.xml > /dev/null 2>&1 && adb pull /sdcard/play-ui.xml "$OUT/play-ui.xml" > /dev/null 2>&1 || true
 if [ -s "$OUT/play-ui.xml" ]; then
-  grep -q "runtime not installed" "$OUT/play-ui.xml" || fail "game screen does not report the missing runtime"
+  grep -q "Runtime not ready" "$OUT/play-ui.xml" || fail "game screen does not say the runtime is not ready"
 fi
 adb shell screencap -p /sdcard/play.png && adb pull /sdcard/play.png "$OUT/play-screen.png" > /dev/null || true
 

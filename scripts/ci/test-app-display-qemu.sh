@@ -46,7 +46,12 @@ result() { echo "RESULT $1: $2" | tee -a "$W/results.txt"; }
 javac -d "$W/classes" -sourcepath "$repo/app/src/main/java" "$core"/*.java \
   "$repo/scripts/ci/ExtractRuntime.java" "$repo/scripts/ci/DisplayCli.java" || exit 1
 cli() { java -cp "$W/classes" DisplayCli "$@" 2> >(grep -v "^Picked up" >&2); }
-java -cp "$W/classes" ExtractRuntime "$ZIP" "$rt" patch-interp || exit 1
+# 0.8.0: the runtime used by every step below is prepared by the app's built-in-runtime code (pinned SHA-256,
+# per-file verification, manifest symlinks/executables, Box64 loader link, staged activation)
+PIN_SHA=$(sed -n 's/^sha256=//p' "$repo/app/embedded-runtime.properties")
+java -cp "$W/classes" ExtractRuntime "$ZIP" "$rt" builtin "$PIN_SHA" | tee "$W/builtin.txt" || exit 1
+[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+result builtin-runtime "PASS ($(grep '^full verification' "$W/builtin.txt"); $(grep -o 'prepared in [0-9]* ms' "$W/builtin.txt"))"
 cat "$rt/RUNTIME_VERSION"
 gcc -O2 -Wall -Werror -o "$W/deny-link" "$repo/scripts/ci/deny-link.c" || exit 1
 XCWD=$(cli xvfb-cwd "$rt")
