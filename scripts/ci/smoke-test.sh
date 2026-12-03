@@ -78,7 +78,9 @@ cold_start() { adb logcat -c; adb shell am force-stop "$PKG"; adb shell am start
 wait_prepared first-launch
 grep -q "runtime: preparing: runtime r6" "$OUT/runtime-first-launch.txt" || fail "built-in runtime not prepared on first launch"
 grep -q "runtime: prepared in .*runtime r6.* (embedded).*checks skipped" "$OUT/runtime-first-launch.txt" || fail "built-in runtime preparation did not finish"
-rtfiles() { adb shell run-as "$PKG" sh -c "$1" | tr -d '\r'; }
+# adb shell joins its arguments into one remote command line: the script must be quoted for the remote shell
+# (no single quotes inside), and -n keeps adb from waiting on this script's stdin
+rtfiles() { timeout 120 adb shell -n "run-as $PKG sh -c '$1'" | tr -d '\r'; }
 rtfiles 'cat files/runtime/.shc-runtime-ready' | tee "$OUT/runtime-marker.txt"
 grep -q "^payload.$(sed -n 's/^sha256=//p' app/embedded-runtime.properties)" "$OUT/runtime-marker.txt" || fail "ready marker does not name the pinned runtime"
 [ -z "$(rtfiles 'ls -d files/runtime.staging files/runtime.previous 2>/dev/null')" ] || fail "staging/previous left behind"
@@ -87,7 +89,7 @@ echo "runtime on the device: $n files, $l symlinks, $(rtfiles 'du -sk files/runt
 rtfiles 'test -x files/runtime/bin/box64 && test -x files/runtime/wine/bin/wine && echo executables-ok' | grep -q executables-ok || fail "executable bits missing"
 
 # the user's data next to the runtime must never be touched by runtime preparation
-adb shell run-as "$PKG" sh -c 'mkdir -p files/game files/prefix/wine/drive_c && echo game > files/game/user-file.txt && echo save > files/prefix/wine/drive_c/save.sav && mkdir -p shared_prefs'
+rtfiles 'mkdir -p files/game files/prefix/wine/drive_c shared_prefs && echo game > files/game/user-file.txt && echo save > files/prefix/wine/drive_c/save.sav'
 userdata() { rtfiles 'cat files/game/user-file.txt files/prefix/wine/drive_c/save.sav; ls shared_prefs' | sha256sum | cut -c1-16; }
 ud_before=$(userdata)
 
