@@ -1,5 +1,12 @@
 # Known issues and limitations
 
+## Built-in runtime (0.8.0, not yet verified on the phone)
+
+* Each CI build has a new debug key: uninstall the previous SHC Port first (export saves first); this deletes the
+  app's private data, so the game must be imported again.
+* About 1 GB of storage in total (APK 188 MB + 813 MB unpacked runtime).
+* The verified-copy chain for CI needs a build at least every 90 days (a GitHub Release would make it permanent).
+
 ## Performance overlay (0.7.0, not yet verified on the phone)
 
 * Game FPS counts full new images delivered to the X screen; menus that do not change the image show low or 0 FPS.

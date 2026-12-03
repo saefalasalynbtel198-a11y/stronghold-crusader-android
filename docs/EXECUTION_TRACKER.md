@@ -219,6 +219,9 @@ Last updated: 2026-11-20 (BUILD 2 device report 2: glibc patched for Android sec
    0.7.0 CI: run 46759405932 green after re-running the qemu job (first attempt: pre-check at 1600x720 saw no picture
    in 10 s under qemu, a pre-existing timing check; FPS checks passed both times). 183 unit tests. APK SHA-256
    c46b722a…2b99; ALSA plugin unchanged (83f46e1f…dd47).
+   0.8.0 (branch feature/embedded-runtime-r6): runtime r6 built into the APK (pinned SHA-256 da15d44c…, stored),
+   prepared automatically on first launch with per-file verification, staged activation, checks, recovery.
+   CI: qemu suite on the built-in path (all 4774 files match), emulator first-launch lifecycle. Device test pending.
 1. Owner: install app 0.3.5-dev.1 (keep runtime r6), Runtime → Display test → Start, check the screen, pause/resume,
    let it run a few minutes, Stop, Copy report; send the report and a phone screenshot.
 2. Agent: analyse the device report; step 3.3 (touch input) only after step 3.2 passes on the device.

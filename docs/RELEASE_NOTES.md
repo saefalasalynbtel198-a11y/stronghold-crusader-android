@@ -1,5 +1,21 @@
 # Release notes
 
+## 0.8.0 — Runtime r6 built into the APK (test build, branch feature/embedded-runtime-r6)
+
+* One APK: the exact verified runtime r6 package (SHA-256 `da15d44c…dc56a`, from run 44911670217) is inside the APK,
+  stored unchanged. No runtime download or import any more.
+* First launch prepares it automatically with progress: storage check, payload SHA-256, streamed extraction with a
+  size and SHA-256 check of each of its 4,774 files, symlinks/executables/Box64 loader link with the existing code,
+  activation by renames, the runtime's own checks, ready marker last. Retry on failure; Start Game only when ready.
+* Later launches reuse it (quick marker and key-file check). Interrupted preparations are cleaned up or rolled back;
+  a future built-in runtime is detected and prepared next to the working one.
+* Runtime screen: Verify runtime files (all), Prepare built-in runtime again; manual install kept for development.
+* The game copy, prefix, saves and settings are never touched by the runtime preparation.
+* APK about 188 MB; 813 MB unpacked runtime in private storage.
+* Unchanged: runtime r6 itself, Wine/Box64 settings, display, touch, sound, scaling, Performance overlay.
+* Tests: 14 new unit tests (197); CI checks the payload in the APK; the qemu suite runs on a runtime prepared by the
+  built-in path; the emulator tests first launch, reuse, recovery and repair. docs/BUILT_IN_RUNTIME.md.
+
 ## 0.7.0 — Game Performance Overlay (test build)
 
 * Settings → Game Performance Overlay (off by default): compact or detailed panel, corner, opacity, FPS graph, reset.

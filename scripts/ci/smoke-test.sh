@@ -77,7 +77,7 @@ wait_prepared() {   # $1 = label; waits for this start's preparation result
 cold_start() { adb logcat -c; adb shell am force-stop "$PKG"; adb shell am start -W -n "$PKG/$ACT" > /dev/null; }
 wait_prepared first-launch
 grep -q "runtime: preparing: runtime r6" "$OUT/runtime-first-launch.txt" || fail "built-in runtime not prepared on first launch"
-grep -q "runtime: prepared in .*runtime r6 (embedded).*checks skipped" "$OUT/runtime-first-launch.txt" || fail "built-in runtime preparation did not finish"
+grep -q "runtime: prepared in .*runtime r6.* (embedded).*checks skipped" "$OUT/runtime-first-launch.txt" || fail "built-in runtime preparation did not finish"
 rtfiles() { adb shell run-as "$PKG" sh -c "$1" | tr -d '\r'; }
 rtfiles 'cat files/runtime/.shc-runtime-ready' | tee "$OUT/runtime-marker.txt"
 grep -q "^payload.$(sed -n 's/^sha256=//p' app/embedded-runtime.properties)" "$OUT/runtime-marker.txt" || fail "ready marker does not name the pinned runtime"

@@ -122,7 +122,7 @@ public final class RuntimePreparer {
             log("status: " + st);
             if (!force || gameActive) {
                 if (st.state == BuiltInRuntime.State.READY) {
-                    set(Phase.READY, "Runtime " + idx.version + " ready (built in, verified).", 100, null);
+                    set(Phase.READY, "Runtime " + BuildConfig.EMBEDDED_RUNTIME_VERSION + " ready (built in, verified).", 100, null);
                     return;
                 }
                 if (st.state == BuiltInRuntime.State.OTHER_RUNTIME) {
@@ -131,7 +131,7 @@ public final class RuntimePreparer {
                     return;
                 }
                 if (st.state == BuiltInRuntime.State.UNCHECKED) {
-                    set(Phase.UNCHECKED, "Runtime " + idx.version + " extracted and verified, but this device is not arm64: it cannot run here.", 100, null);
+                    set(Phase.UNCHECKED, "Runtime " + BuildConfig.EMBEDDED_RUNTIME_VERSION + " extracted and verified, but this device is not arm64: it cannot run here.", 100, null);
                     return;
                 }
                 if (gameActive) {
@@ -140,7 +140,7 @@ public final class RuntimePreparer {
                 }
             }
             long t0 = System.currentTimeMillis();
-            set(Phase.PREPARING, "Preparing Runtime " + idx.version + "…", 0, null);
+            set(Phase.PREPARING, "Preparing Runtime " + BuildConfig.EMBEDDED_RUNTIME_VERSION + "…", 0, null);
             log("preparing: " + idx.describe() + (force ? " (asked again)" : " (" + st.detail + ")"));
             boolean arm64 = Arrays.asList(Build.SUPPORTED_64_BIT_ABIS).contains("arm64-v8a");
             BuiltInRuntime.Marker m = b.prepare(this::openPayload, idx, this::freeBytes,
@@ -150,9 +150,9 @@ public final class RuntimePreparer {
             marker = m;
             log("prepared in " + (System.currentTimeMillis() - t0) + " ms: " + m.describe());
             if (m.checks.startsWith("skipped")) {
-                set(Phase.UNCHECKED, "Runtime " + idx.version + " extracted and verified, but this device is not arm64: it cannot run here.", 100, null);
+                set(Phase.UNCHECKED, "Runtime " + BuildConfig.EMBEDDED_RUNTIME_VERSION + " extracted and verified, but this device is not arm64: it cannot run here.", 100, null);
             } else {
-                set(Phase.READY, "Runtime " + idx.version + " ready (built in, verified).", 100, null);
+                set(Phase.READY, "Runtime " + BuildConfig.EMBEDDED_RUNTIME_VERSION + " ready (built in, verified).", 100, null);
             }
         } catch (Exception e) {
             log("failed: " + e);
