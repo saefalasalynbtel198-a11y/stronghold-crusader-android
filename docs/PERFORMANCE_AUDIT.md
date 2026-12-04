@@ -134,8 +134,9 @@ What this shows:
 Regression: all baseline cases of the existing suite passed except `640x480-game-1024x768` in attempt 1: the test
 program never drew (Wine logged display-device cache errors, the check waited 1,527 s). This case passed in every
 earlier run (24–36 s), its ini is byte-identical to 0.8.0 (unit test), and the new code runs only after that check,
-so it is treated as an intermittent qemu/Wine timing fault; the failed job was re-run — see the release notes for
-the re-run result.
+so it is treated as an intermittent qemu/Wine timing fault. Re-run (attempt 2): **all 68 qemu checks PASS**, the
+640x480 case included, and the affinity readings were identical in every case (baseline 2 threads only CPU 0,
+all-cores all 5 threads 0-3).
 
 Build job: 204 unit tests, lint, APK checks (runtime payload in the APK identical to the pin). Emulator (x86_64,
 API 30): first launch, reuse, recovery and repair of the built-in runtime, user data unchanged — PASS.

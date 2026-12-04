@@ -18,7 +18,7 @@
 * Tests: 204 unit tests; qemu step 4d runs each experiment (picture, shape, touch mapping) and reports the game
   threads' allowed CPUs; emulator lifecycle as 0.8.0. docs/PERFORMANCE_AUDIT.md (benchmark protocol included).
 * APK `SHC-Port-0.9.0.apk`, 187,922,809 bytes, SHA-256
-  `71d6358f57b23077397e8ce54828c48ae0f2510f0a7ab6018998a4e8b1622851` (run 47229197618). New debug key per CI build:
+  `71d6358f57b23077397e8ce54828c48ae0f2510f0a7ab6018998a4e8b1622851` (run 47229197618, green: qemu 68/68 PASS on re-run). New debug key per CI build:
   uninstall the previous SHC Port first (export saves first; the game must be imported again).
 
 ## 0.8.0 — Runtime r6 built into the APK (test build, branch feature/embedded-runtime-r6)
