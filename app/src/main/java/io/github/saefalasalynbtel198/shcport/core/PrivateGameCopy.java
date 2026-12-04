@@ -31,6 +31,10 @@ import java.util.TreeMap;
  * again from the written copy, and both must match. A manifest (".shc-private-copy.tsv" in the copy) records size,
  * modification time and hash of each source file, so later launches copy only what changed and re-verify
  * executables and DLLs every time. Files the game itself creates in the copy are kept, never deleted.
+ *
+ * <p>0.9.2: save files (*.sav) the game has written in the copy are never overwritten by the imported folder. Before,
+ * a save with the same name in the import (e.g. a saves folder brought from a PC) replaced the player's newer save in
+ * the copy at the next launch whenever its size differed. Now such a save is kept as the game left it.
  */
 public final class PrivateGameCopy {
 
@@ -45,14 +49,15 @@ public final class PrivateGameCopy {
     public static final class Result {
         public boolean ok;
         public String error;
-        public int files, copied, reused, extraInCopy;
+        public int files, copied, reused, extraInCopy, savesKept;
         public long bytes, bytesCopied, millis;
         public int executablesVerified;
 
         public String summary() {
             return String.format(Locale.ROOT, "%d files (%.1f MB): %d copied (%.1f MB), %d unchanged since the last copy; "
-                            + "SHA-256 of every copied file verified, %d executables/DLLs re-verified; %d extra files in the copy kept; %.1f s",
-                    files, bytes / 1048576.0, copied, bytesCopied / 1048576.0, reused, executablesVerified, extraInCopy, millis / 1000.0);
+                            + "SHA-256 of every copied file verified, %d executables/DLLs re-verified; %d extra files in the copy kept; "
+                            + "%d save(s) changed by the game kept; %.1f s",
+                    files, bytes / 1048576.0, copied, bytesCopied / 1048576.0, reused, executablesVerified, extraInCopy, savesKept, millis / 1000.0);
         }
     }
 
@@ -76,6 +81,7 @@ public final class PrivateGameCopy {
         walk(source, "", (rel, f) -> {
             Entry e = m.get(rel);
             File t = new File(target, rel);
+            if (isUserData(rel) && t.isFile() && (e == null || t.length() != e.size)) return;   // the game's save is kept
             if (e == null || e.size != f.length() || e.mtime != f.lastModified() || !t.isFile() || t.length() != f.length()) n[0] += f.length();
         });
         return n[0];
@@ -108,6 +114,12 @@ public final class PrivateGameCopy {
                     r.bytes += f.length();
                     File t = new File(target, rel);
                     Entry e = old.get(rel);
+                    if (isUserData(rel) && t.isFile() && (e == null || t.length() != e.size || !sha256(t).equals(e.sha256))) {
+                        // a save the game wrote (or changed) after the last copy: the player's, never overwritten
+                        r.savesKept++;
+                        if (e != null) now.put(rel, e);
+                        return;
+                    }
                     boolean same = e != null && e.size == f.length() && e.mtime == f.lastModified() && t.isFile() && t.length() == f.length();
                     if (same && isExecutable(rel)) {
                         if (!sha256(t).equals(e.sha256)) same = false;   // executables: re-verify every launch
@@ -167,6 +179,11 @@ public final class PrivateGameCopy {
         }
         Files.move(tmp.toPath(), dst.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         return want;
+    }
+
+    /** The player's own data that the copy must never overwrite once the game has changed it (save games). */
+    public static boolean isUserData(String rel) {
+        return rel.toLowerCase(Locale.ROOT).endsWith(".sav");
     }
 
     /** PE files that Wine maps with executable sections (by extension; checked again on every launch). */

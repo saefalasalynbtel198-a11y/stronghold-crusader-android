@@ -81,6 +81,46 @@ public class PrivateGameCopyTest {
         assertEquals("new content", new String(Files.readAllBytes(new File(dst, "gm/body.gm1").toPath()), StandardCharsets.US_ASCII));
     }
 
+    /** 0.9.2: a save the game changed in the copy is never overwritten by the imported folder's version. */
+    @Test
+    public void savesChangedByTheGameAreKept() throws Exception {
+        File src = tmp.newFolder("imported"), dst = new File(tmp.getRoot(), "game-private");
+        new File(src, "saves").mkdirs();
+        java.nio.file.Files.write(new File(src, "saves/castle.sav").toPath(), "imported save".getBytes());
+        java.nio.file.Files.write(new File(src, "data.bin").toPath(), "data".getBytes());
+        assertTrue(PrivateGameCopy.sync(src, dst, -1, null).ok);
+        // the player saves over it in the game (another size), and the game creates a new save
+        java.nio.file.Files.write(new File(dst, "saves/castle.sav").toPath(), "the player's newer, longer save".getBytes());
+        // the import changes too (e.g. imported again): the source's save must still not replace the player's
+        java.nio.file.Files.write(new File(src, "saves/castle.sav").toPath(), "imported again!".getBytes());
+        PrivateGameCopy.Result r = PrivateGameCopy.sync(src, dst, -1, null);
+        assertTrue(r.error, r.ok);
+        assertEquals(1, r.savesKept);
+        assertEquals("the player's newer, longer save", new String(java.nio.file.Files.readAllBytes(new File(dst, "saves/castle.sav").toPath())));
+        assertEquals(0, PrivateGameCopy.bytesToCopy(src, dst));
+        // a save the game created whose name later appears in the import is kept as well
+        java.nio.file.Files.write(new File(dst, "saves/new.sav").toPath(), "game".getBytes());
+        java.nio.file.Files.write(new File(src, "saves/new.sav").toPath(), "imported".getBytes());
+        r = PrivateGameCopy.sync(src, dst, -1, null);
+        assertEquals(2, r.savesKept);
+        assertEquals("game", new String(java.nio.file.Files.readAllBytes(new File(dst, "saves/new.sav").toPath())));
+        // other files still follow the import, and an untouched save follows it too
+        assertTrue(PrivateGameCopy.isUserData("Saves/X.SAV"));
+        assertTrue(!PrivateGameCopy.isUserData("gfx/x.gm1"));
+    }
+
+    /** An imported save the game never touched is updated from the import like any other file. */
+    @Test
+    public void untouchedSaveFollowsTheImport() throws Exception {
+        File src = tmp.newFolder("imp2"), dst = new File(tmp.getRoot(), "priv2");
+        java.nio.file.Files.write(new File(src, "a.sav").toPath(), "v1".getBytes());
+        assertTrue(PrivateGameCopy.sync(src, dst, -1, null).ok);
+        java.nio.file.Files.write(new File(src, "a.sav").toPath(), "version 2".getBytes());
+        PrivateGameCopy.Result r = PrivateGameCopy.sync(src, dst, -1, null);
+        assertEquals(0, r.savesKept);
+        assertEquals("version 2", new String(java.nio.file.Files.readAllBytes(new File(dst, "a.sav").toPath())));
+    }
+
     @Test
     public void notEnoughSpaceFailsBeforeCopying() throws Exception {
         File src = source(), dst = new File(tmp.getRoot(), "copy");
