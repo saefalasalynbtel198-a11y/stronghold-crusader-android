@@ -230,6 +230,11 @@ Last updated: 2026-11-20 (BUILD 2 device report 2: glibc patched for Android sec
    CI run 47229197618: 204 unit tests, APK 187,922,809 bytes, SHA-256 71d6358f…2851, emulator PASS; qemu: every
    experiment PASS, singlecpu=true pins 2 game threads to CPU 0, all-cores removes it; 640x480 baseline case hung
    once (intermittent); re-run: 68/68 PASS, affinity identical. Next: owner benchmarks per docs/PERFORMANCE_AUDIT.md section 6.
+   0.9.0 on the phone (owner): baseline avg ~53, median ~54.5, 6 hitches >100 ms/min, game NOT pinned (0-7), big
+   cores at low clocks; storage/RAM/thermal ruled out. Owner approved items 0, 1, 2.
+   0.9.1 (branch feature/perf-tuning from 9a09a40): hitch log and extra benchmark columns; opt-in performance hint
+   (PerformanceHintManager) and Box64 translation cache (DynaCache, limit + Clear); one experiment at a time.
+   CI run 47250849872 green: build, lint, 220 unit tests, qemu 72/72 (cache written by run 1, loaded by run 2), emulator; APK 187,939,189 bytes, SHA-256 3981ffad…9b5b.
 1. Owner: install app 0.3.5-dev.1 (keep runtime r6), Runtime → Display test → Start, check the screen, pause/resume,
    let it run a few minutes, Stop, Copy report; send the report and a phone screenshot.
 2. Agent: analyse the device report; step 3.3 (touch input) only after step 3.2 passes on the device.

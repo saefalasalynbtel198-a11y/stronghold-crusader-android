@@ -1,5 +1,22 @@
 # Release notes
 
+## 0.9.1 — Performance diagnostics and two opt-in experiments (test build, branch feature/perf-tuning)
+
+* **No change by default.** All experiments off = the same game configuration as 0.9.0. No performance gain is
+  claimed; the experiments are for measuring on the phone.
+* Diagnostics: hitch log (every frame over 100 ms with threads, cores, clocks, Xvfb faults, sound underruns);
+  benchmark log gains clocks, top threads, game scheduling, experiment states; overlay "Game sched"; report lists
+  Box64 untranslatable instructions and the game's scheduling groups.
+* Experiment "Android performance hint": PerformanceHintManager session for the game's busiest threads and Xvfb,
+  target 16.7 ms, actual frame times; only while the game screen is shown; stops when paused, closed or hot.
+* Experiment "Box64 translation cache": Box64 DynaCache in private storage, size limit 128–1024 MB (default 512),
+  Clear button; written at Exit/Stop (SIGQUIT before the processes are ended).
+* Settings: one experiment at a time.
+* Unchanged: runtime r6, Box64/Wine/glibc/cnc-ddraw binaries, display, touch, sound, game files.
+* APK `SHC-Port-0.9.1.apk`, 187,939,189 bytes, SHA-256
+  `3981ffadae73fb042b3bb892ed789c481be21da5d089fe4eb5a389f063fd9b5b` (run 47250849872: build, 220 unit tests, qemu 72/72 incl. cache written then loaded, emulator PASS). New debug key: uninstall the
+  previous SHC Port first (the game must be imported again).
+
 ## 0.9.0 — Performance audit: diagnostics and opt-in experiments (test build, branch feature/perf-audit)
 
 * **No performance change by default.** With all experiments off, the game launches exactly as in 0.8.0 (same

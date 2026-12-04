@@ -179,3 +179,88 @@ crashes, sound underruns, visual faults or touch problems.
 * Per-core clocks are read from cpufreq; some devices hide them (shown as N/A).
 * Each CI build has a new debug key: updating in place is impossible; uninstall first (deletes the imported game,
   which must be imported again).
+
+## 9. 0.9.0 on the phone (owner, 2026-12-04) and what changed in the analysis
+
+Overlay readings with all experiments off (0.9.0 = 0.8.0 configuration), 54–60 s windows, battery 100 %, 32 °C,
+thermal none: Avg/Median/Min 52.7–53.6 / 54.0–54.5 / 27–32 fps; frame time mean 18.7–19.0 ms, p95 25–26, p99 30–38,
+max 434 ms; hitches 12–17 over 50 ms and 6 over 100 ms per minute; 1 % low 12.2–12.6; busiest threads "Stronghold
+Crus" 48–54 % and 29–37 % of one core, wine_dsound_mixer 9–12 %; game CPUs allowed 0-7; big-core clocks 787–1,228 of
+2,803–3,206 MHz in two readings, 2,208 MHz in the reading that showed 60 fps; Xvfb storage writes 0 KB/s, faults
+0/s, writeback 0 MB; RAM steady (−9 to −29 MB/min); overlay cost 59–79 ms CPU/s. Report: app 71 %, Wine 96 %, Xvfb
+10 % of one core.
+
+* Hypothesis 3.1 (game pinned to one core) is **refuted on this phone**: the busiest thread may use CPUs 0-7 and was
+  seen on CPUs 3, 5, 6 and 7. (Under qemu in CI two game threads were pinned; the phone behaves differently.)
+* Storage writeback, memory growth and thermal throttling are ruled out by the readings above.
+* Leading hypothesis now: the frame passes through several threads in turn (game → most likely cnc-ddraw → Wine →
+  Xvfb), none of them is saturated, and Android keeps the big cores at low clocks; each step then runs slowly. Three
+  readings are not proof; 0.9.1 logs clocks per minute and per hitch.
+* The improvement over the first reading (avg 45 → 53) is not an optimisation: same configuration, longer window
+  without loading, cooler phone.
+
+## 10. 0.9.1 (branch feature/perf-tuning): diagnostics and two opt-in experiments
+
+Approved by the owner: items 0, 1 and 2 only. All experiments off by default; with all off the game starts with the
+same ddraw.ini and environment as 0.9.0 (unit test). Settings allow **one experiment at a time** (turning one on
+turns the others off). Runtime r6, display, touch, sound and game files are unchanged.
+
+### Item 0 — diagnostics (no change to the game)
+
+* Hitch log `logs/hitches.csv` (written with the benchmark log, while the overlay is shown): one line per frame
+  interval over 100 ms with its time, length, the game's busiest threads and their cores, clock speeds read for that
+  line, Xvfb faults, sound underruns, thermal status, performance hint state. Report → Copy adds the last 20.
+* Benchmark log gains `core_mhz`, `threads` (top 3 with cores), `game_sched` (nice value and Android scheduling
+  groups of the game process), `perf_hint`, `translation_cache`. A log from 0.9.0 is kept as `benchmark-old.csv`.
+* Overlay (detailed) line "Game sched"; report line "Game scheduling" (game and Xvfb).
+* Report: Box64 "Dynarec stopped because of … Opcode" lines (instructions Box64 cannot translate and runs in its
+  slow interpreter), counted and grouped.
+
+### Item 1 — Android performance hint (experiment "perf-hint")
+
+* Public API `PerformanceHintManager` (Android 12+, no permission, no root): one hint session for the game's busiest
+  threads (≥ 2 % of a core, at most 6) and Xvfb, target 16.7 ms; every game frame's actual time (interval between
+  frames at the X server, from DAMAGE; gaps over 1 s not reported, reports capped at 200 ms) is reported.
+* Runs only while the game screen is shown and the game picture is on screen; closed on pause/Home, Exit, restart,
+  game end, switch off. Stops at thermal status SEVERE or worse, resumes at LIGHT or better.
+* If Android refuses the Wine threads (they run in child processes of the app), the log and status say which
+  threads Android accepted, and a session for the accepted ones is used. Whether Android 16 on the Xiaomi accepts
+  them is not known until the phone test.
+* Not tested in CI beyond compile, lint and unit tests (the API does not exist under qemu and the emulator is
+  Android 11).
+
+### Item 2 — Box64 translation cache (experiment "dynacache")
+
+* `BOX64_DYNACACHE=1`, `BOX64_DYNACACHE_FOLDER=<app private storage>/box64-cache` (Box64 0.3.8 documented options;
+  the runtime's Box64 is unchanged). Box64 saves translated code of file-backed code (the game's EXE/DLLs, Wine's
+  libraries) and loads it in later sessions instead of translating again.
+* Box64 writes the cache when a process exits normally or gets SIGQUIT; "wineserver -k" uses SIGKILL. With the
+  experiment on, Stop/Exit first sends SIGQUIT to the game's Box64 process(es) and waits (≤ 8 s) until the folder
+  stops growing; the report says how much was written. Quitting from the game's own menu also writes it.
+* Size limit 128 / 256 / 512 (default) / 1024 MB: at Start Game the oldest files are removed until the cache is at
+  most ¾ of the limit. "Clear translation cache" deletes it (not while a game runs). Only regular files directly in
+  `box64-cache` can be deleted (unit-tested): never the game copy, runtime or saves.
+* The first session with the cache has nothing to load; only the second and later sessions can show an effect.
+* CI (qemu, run [47250849872](https://github.com/saefalasalynbtel198-a11y/stronghold-crusader-android/actions/runs/47250849872)):
+  first run, after the app's stop sequence (SIGQUIT, wait): Box64 wrote 5 files, 10.6 MB (Wine's ntdll, kernelbase
+  and others; small modules under Box64's 350 KB minimum are skipped, e.g. the small test program); second run:
+  Box64 loaded the cache ("Loaded DynaCache for … ntdll.so, win32u.so, ntdll.dll, kernelbase.dll …"), picture,
+  frame counting and taps all PASS. Whether the real game's EXE is cached is only visible on the phone (cache size
+  in Settings after the first session). All 72 qemu checks PASS; emulator PASS; 220 unit tests.
+
+### Phone test protocol for 0.9.1 (one experiment per series)
+
+Same scene each time (load the same saved game, same view), overlay detailed, benchmark log on, battery saver off.
+Before each series let the phone cool to a similar battery temperature. Each series: 3 runs of 10 minutes; Report →
+Copy at the end of every run. Compare minute 5–10 of the benchmark lines between series.
+
+1. Baseline: all experiments off.
+2. Performance hint: only "Android performance hint" on. Check the "Perf hint" overlay line says "on: N thread(s)".
+3. Translation cache: "Clear translation cache", only "Box64 translation cache" on. Run 1 fills the cache (exit
+   with the Exit button); runs 2 and 3 use it. Compare runs 2–3 with the baseline, especially hitches and startup.
+
+| Series | Run | Avg FPS | Median | 1 % low | p99 ms | Hitches >100 ms/min | Big-core MHz | Battery °C | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| Baseline (0.9.1, all off) | 1–3 | pending | | | | | | | |
+| Performance hint | 1–3 | pending | | | | | | | |
+| Translation cache (runs 2–3) | 2–3 | pending | | | | | | | |

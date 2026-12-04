@@ -1,5 +1,15 @@
 # Known issues and limitations
 
+## Performance experiments (0.9.1, not yet verified on the phone)
+
+* Performance hint: Android may refuse hint sessions for Wine's threads (they run in the app's child processes);
+  the status line then says which threads were accepted. More CPU speed means more battery use and heat.
+* Translation cache: helps only from the second session on; written only when the game is ended with Exit/Stop or
+  from its own menu (not when Android kills the app); it may not cover code that Wine does not map from files.
+  Unknown whether Box64 0.3.8's cache is stable with this game: if the game misbehaves, Clear the cache and turn the
+  experiment off.
+* Hitch log timestamps are accurate to the frame; the thread/clock context is that of the same second.
+
 ## Performance audit (0.9.0, not yet verified on the phone)
 
 * No optimisation is verified on the phone; all experiments are off by default and the defaults equal 0.8.0.
