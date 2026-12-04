@@ -43,7 +43,8 @@ public final class RuntimeActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextView status;
     private TextView report;
-    private Button install;
+    private Button install, remove;
+    private android.widget.TextView playingNote;
     private Button selfTest;
     private Button wineTest;
     private Button displayTest;
@@ -65,12 +66,15 @@ public final class RuntimeActivity extends Activity {
                 + "package by hand is for development only."));
         status = Ui.body(this, "");
         col.addView(status);
+        playingNote = Ui.muted(this, "The game is running: close it (Exit on the game screen) before installing, removing or testing "
+                + "the runtime. These actions use the same Wine and display processes and would stop the game.");
+        col.addView(playingNote);
         install = Ui.button(this, "Install a different runtime package… (development)", v -> pick());
         selfTest = Ui.button(this, "Run self-test", v -> runSelfTest());
         wineTest = Ui.button(this, "Run Wine tests (BUILD 3)", v -> runWineTests());
+        remove = Ui.button(this, "Remove runtime", v -> removeRuntime());
         col.addView(Ui.row(this, install, selfTest, wineTest,
-                Ui.button(this, "Copy report", v -> copyReport()),
-                Ui.button(this, "Remove runtime", v -> removeRuntime())));
+                Ui.button(this, "Copy report", v -> copyReport()), remove));
         verify = Ui.button(this, "Verify runtime files (all, slow)", v -> verifyFiles());
         repair = Ui.button(this, "Prepare built-in runtime again (repair / restore)", v -> {
             app.runtime().prepareAgain();
@@ -95,11 +99,16 @@ public final class RuntimeActivity extends Activity {
         RuntimePreparer rp = app.runtime();
         boolean preparing = rp.isBusy();
         status.setText((rt.looksInstalled() ? "Installed: " + v : "Not installed.") + "\n" + rp.describe());
-        install.setEnabled(!busy && !preparing);
+        // 0.9.2: nothing that stops Wine/Xvfb or changes the runtime while the game runs (the Wine tests and the
+        // self-test stop leftover Wine processes; install/remove replace the runtime under the running game)
+        boolean playing = app.playLife.active();
+        playingNote.setVisibility(playing ? android.view.View.VISIBLE : android.view.View.GONE);
+        install.setEnabled(!busy && !preparing && !playing);
+        remove.setEnabled(!busy && !preparing && !playing);
         verify.setEnabled(!busy && !preparing && rt.looksInstalled());
-        repair.setEnabled(!busy && !preparing && rp.index != null && !app.playLife.active());
-        selfTest.setEnabled(!busy && rt.looksInstalled());
-        wineTest.setEnabled(!busy && rt.looksInstalled() && rt.peSmoke32().isFile());
+        repair.setEnabled(!busy && !preparing && rp.index != null && !playing);
+        selfTest.setEnabled(!busy && rt.looksInstalled() && !playing);
+        wineTest.setEnabled(!busy && rt.looksInstalled() && rt.peSmoke32().isFile() && !playing);
         displayTest.setEnabled(!busy);   // the screen itself explains a missing r6 runtime
         gameLaunchTest.setEnabled(!busy); // ... and a missing game
     }
