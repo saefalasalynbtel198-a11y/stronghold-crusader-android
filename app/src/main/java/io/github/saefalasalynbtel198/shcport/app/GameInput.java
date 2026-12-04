@@ -23,6 +23,8 @@ final class GameInput {
     private LocalSocket socket;
     private X11Input x;
     private boolean leftDown, rightDown;
+    /** Hardware/soft-keyboard keys sent down and not yet up (0.9.2: released with the buttons on pause). */
+    private final java.util.Set<Integer> keysDown = new java.util.LinkedHashSet<>();
     volatile String status = "not connected";
     volatile long sent;
 
@@ -78,6 +80,7 @@ final class GameInput {
                 x.key(keysym, down);
                 x.flush();
                 sent++;
+                if (down) keysDown.add(keysym); else keysDown.remove(keysym);
             } catch (Exception e) {
                 drop("key failed: " + e.getMessage());
             }
@@ -105,14 +108,21 @@ final class GameInput {
         });
     }
 
-    /** Releases held mouse buttons (activity paused, touch cancelled): the game must not see a stuck button. */
+    /**
+     * Releases held mouse buttons and keys (activity paused, touch cancelled): the game must not see a stuck button or
+     * key. 0.9.2: also keys held on a hardware keyboard, whose key-up Android does not deliver once the screen is paused
+     * (before, a held arrow key kept scrolling and Shift/Ctrl stayed down in the game).
+     */
     void releaseButtons() {
         thread.execute(() -> {
-            if (x == null) return;
+            // XTEST key state belongs to the X server, not the connection: reconnect to release held keys
+            if (x == null && (keysDown.isEmpty() || !ensure())) return;
             try {
                 if (leftDown) x.button(X11Input.BUTTON_LEFT, false);
                 if (rightDown) x.button(X11Input.BUTTON_RIGHT, false);
                 leftDown = rightDown = false;
+                for (int k : keysDown) x.key(k, false);
+                keysDown.clear();
                 x.flush();
             } catch (Exception e) {
                 drop("release failed: " + e.getMessage());
