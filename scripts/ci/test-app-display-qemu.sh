@@ -242,8 +242,11 @@ if [ -n "$RES_EXE" ]; then
   for cfg in "1280x960 1024x768 precheck" "1600x720 1600x720 precheck" "640x480 1024x768 no-precheck" \
              "1024x768 1024x768 no-precheck stretch" "1600x720 1024x768 precheck stretch" \
              "1024x768 1024x768 no-precheck preserve all-cores" "1024x768 1024x768 no-precheck preserve callret" \
-             "1024x768 1024x768 no-precheck preserve bigblock3" "1024x768 1024x768 no-precheck preserve no-limiter"; do
-    # 0.9.0: the last four run one performance experiment each (functional check, affinity and frame rate under qemu)
+             "1024x768 1024x768 no-precheck preserve bigblock3" "1024x768 1024x768 no-precheck preserve no-limiter" \
+             "1024x768 1024x768 no-precheck preserve dynacache" "1024x768 1024x768 no-precheck preserve dynacache@2"; do
+    # 0.9.0: four cases run one performance experiment each (functional check, affinity and frame rate under qemu)
+    # 0.9.1: the Box64 translation cache twice: the first run must write the cache (app's SIGQUIT stop sequence), the
+    # second must load it; the performance hint is an Android API and cannot run here (unit tests + phone)
     read -r rs rg rp rmode rx <<< "$cfg"
     rmode=${rmode:-preserve}
     timeout 3600 java -cp "$W/classes" DisplayCli resolution "$rt" "$prefix" "$files/tmp" "$W/resolution" \
