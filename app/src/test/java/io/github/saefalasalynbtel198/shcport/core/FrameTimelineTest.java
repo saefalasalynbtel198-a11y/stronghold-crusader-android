@@ -1,5 +1,6 @@
 package io.github.saefalasalynbtel198.shcport.core;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -150,5 +151,36 @@ public class FrameTimelineTest {
         assertEquals(100, FrameTimeline.percentile(v, 99), 0);
         assertEquals(50, FrameTimeline.percentile(v, 50), 0);
         assertEquals(-1, FrameTimeline.percentile(new long[0], 50), 0);
+    }
+
+    /** 0.9.1: frame intervals over 100 ms are recorded with their end time and length. */
+    @Test
+    public void hitchesRecorded() {
+        FrameTimeline t = new FrameTimeline(1024, 768);
+        long[] at = {1000, 1017, 1034, 1180, 1197, 1630, 1647};   // 146 ms and 433 ms gaps
+        for (long ms : at) assertTrue(t.onDamage(ms, 1024, 768));
+        assertEquals(1647, t.lastFrameMs());
+        java.util.List<long[]> h = t.hitchesSince(0);
+        assertEquals(2, h.size());
+        assertArrayEquals(new long[] {1180, 146}, h.get(0));
+        assertArrayEquals(new long[] {1630, 433}, h.get(1));
+        assertEquals(2, t.hitchSequence());
+        assertTrue(t.hitchesSince(2).isEmpty());
+        assertTrue(t.onDamage(1748, 1024, 768));                 // 101 ms: a hitch too
+        assertEquals(1, t.hitchesSince(2).size());
+        assertEquals(-1, new FrameTimeline(1024, 768).lastFrameMs());
+    }
+
+    @Test
+    public void hitchRingKeepsTheNewest() {
+        FrameTimeline t = new FrameTimeline(100, 100);
+        long ms = 0;
+        for (int i = 0; i < FrameTimeline.HITCH_CAPACITY + 10; i++) {
+            ms += 200;
+            t.onDamage(ms, 100, 100);
+        }
+        java.util.List<long[]> h = t.hitchesSince(0);
+        assertEquals(FrameTimeline.HITCH_CAPACITY, h.size());
+        assertEquals(ms, h.get(h.size() - 1)[0]);
     }
 }

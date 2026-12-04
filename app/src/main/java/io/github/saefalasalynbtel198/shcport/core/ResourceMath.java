@@ -1,5 +1,8 @@
 package io.github.saefalasalynbtel198.shcport.core;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Arithmetic of the overlay's CPU and memory figures (pure; the app reads /proc). */
 public final class ResourceMath {
     private ResourceMath() {}
@@ -116,6 +119,37 @@ public final class ResourceMath {
             return -1;
         }
         return n;
+    }
+
+    /** nice (field 19 of /proc/[pid]/stat), or Integer.MIN_VALUE (0.9.1). */
+    public static int niceFromStat(String stat) {
+        if (stat == null) return Integer.MIN_VALUE;
+        int close = stat.lastIndexOf(')');
+        if (close < 0 || close + 2 >= stat.length()) return Integer.MIN_VALUE;
+        String[] f = stat.substring(close + 2).trim().split("\\s+");
+        try {
+            return f.length > 16 ? Integer.parseInt(f[16]) : Integer.MIN_VALUE;
+        } catch (NumberFormatException e) {
+            return Integer.MIN_VALUE;
+        }
+    }
+
+    /**
+     * Short summary of /proc/[pid]/cgroup (0.9.1): the scheduling groups Android uses, e.g. "cpuset /top-app, cpuctl
+     * /top-app" (cgroup v1 lines "n:controller:/path"); the unified v2 line ("0::/uid_…/pid_…") is left out because
+     * it only records the app's uid and pid. Null if nothing readable.
+     */
+    public static String cgroupSummary(String cgroup) {
+        if (cgroup == null) return null;
+        List<String> out = new ArrayList<>();
+        for (String l : cgroup.split("\n")) {
+            String[] p = l.trim().split(":", 3);
+            if (p.length < 3 || p[1].isEmpty() || p[2].isEmpty()) continue;
+            if (p[1].contains("cpuset") || p[1].contains("cpu") || p[1].contains("schedtune") || p[1].contains("uclamp")) {
+                out.add(p[1] + " " + p[2]);
+            }
+        }
+        return out.isEmpty() ? null : String.join(", ", out);
     }
 
     /** "write_bytes: N" from /proc/[pid]/io, or -1. */

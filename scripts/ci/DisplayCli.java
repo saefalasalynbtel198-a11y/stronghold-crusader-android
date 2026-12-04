@@ -687,10 +687,20 @@ public final class DisplayCli {
         io.github.saefalasalynbtel198.shcport.core.ScalingMode mode = a.length > 11 ? io.github.saefalasalynbtel198.shcport.core.ScalingMode.fromKey(a[11]) : io.github.saefalasalynbtel198.shcport.core.ScalingMode.PRESERVE;
         boolean ddStretch = io.github.saefalasalynbtel198.shcport.core.CncDdrawConfig.stretchesGame(mode, sc[0], sc[1]);
         // 0.9.0 performance experiments ("baseline" or e.g. "all-cores"), as Settings → Performance applies them
+        // 0.9.1: "dynacache@2" = the same experiment, second run (reuses the cache the first run wrote)
         io.github.saefalasalynbtel198.shcport.core.PerfExperiments px = new io.github.saefalasalynbtel198.shcport.core.PerfExperiments();
-        if (a.length > 12) for (String k : a[12].split("\\+")) for (io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X x : io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.values())
+        String runLabel = a.length > 12 && a[12].contains("@") ? a[12].substring(a[12].indexOf('@')) : "";
+        if (a.length > 12) for (String k : a[12].replaceAll("@.*", "").split("\\+")) for (io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X x : io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.values())
             if (x.key.equals(k)) px = px.with(x, true);
-        String tag = a[8] + "-game-" + a[9] + (mode == io.github.saefalasalynbtel198.shcport.core.ScalingMode.PRESERVE ? "" : "-" + mode.key) + (px.isBaseline() ? "" : "-" + px.key());
+        String tag = a[8] + "-game-" + a[9] + (mode == io.github.saefalasalynbtel198.shcport.core.ScalingMode.PRESERVE ? "" : "-" + mode.key)
+                + (px.isBaseline() ? "" : "-" + px.key()) + runLabel.replace("@", "-run");
+        boolean cache = px.isOn(io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.DYNACACHE);
+        File cacheFolder = new File(work, io.github.saefalasalynbtel198.shcport.core.TranslationCache.FOLDER_NAME);
+        String cacheDir = cacheFolder.getPath();
+        if (cache && runLabel.isEmpty()) {
+            cacheFolder.mkdirs();
+            System.out.println("[" + tag + "] translation cache: first run, folder emptied (" + io.github.saefalasalynbtel198.shcport.core.TranslationCache.clear(cacheFolder) + " file(s))");
+        }
         File dir = new File(work, tag);
         dir.mkdirs();
         int bad = 0;
@@ -749,8 +759,9 @@ public final class DisplayCli {
         pb.environment().remove("LD_LIBRARY_PATH");
         pb.environment().putAll(plan.envWith(io.github.saefalasalynbtel198.shcport.core.WineLaunchPlan.WINEDEBUG_PLAY));
         java.util.Map<String, String> xenv = new java.util.LinkedHashMap<>();
-        px.applyEnv(xenv);
+        px.applyEnv(xenv, cacheDir);
         pb.environment().putAll(xenv);
+        if (cache) pb.environment().put("BOX64_DYNAREC_LOG", "1");   // CI only: Box64 reports cache loading ("Loaded DynaCache for …")
         if (!px.isBaseline()) System.out.println("[" + tag + "] experiments " + px.key() + ": ini singlecpu=" + cfg.get("singlecpu")
                 + " maxfps=" + cfg.get("maxfps") + ", env " + xenv);
         long t0 = System.currentTimeMillis();
@@ -885,6 +896,7 @@ public final class DisplayCli {
         }
         if (!barQuiet) bad++;
         Thread.sleep(30_000);   // Wine under qemu delivers the messages with some delay
+        if (cache) bad += cacheCheck(tag, plan, cacheFolder, log, !runLabel.isEmpty());
         p.destroyForcibly();
         p.waitFor();
         br.destroy();
@@ -917,6 +929,72 @@ public final class DisplayCli {
     // ------------------------------------------------------------------------------------------------ 0.7.0
 
     /** Distinct Cpus_allowed_list values of all threads of processes whose command line contains {@code needle}. */
+    /**
+     * 0.9.1 translation cache experiment: the app's stop sequence (SIGQUIT to the game's Box64 processes, wait until
+     * the cache folder stops growing), then Box64's own listing of the cache. First run: Box64 must have written
+     * cache files. Second run: Box64 must have loaded cache files written by the first run.
+     */
+    private static int cacheCheck(String tag, io.github.saefalasalynbtel198.shcport.core.WineLaunchPlan plan, File dir, File log, boolean second) throws Exception {
+        String before = io.github.saefalasalynbtel198.shcport.core.TranslationCache.summary(dir);
+        List<Integer> pids = gamePids("Stronghold Crusader.exe");
+        for (int pid : pids) new ProcessBuilder("kill", "-QUIT", String.valueOf(pid)).inheritIO().start().waitFor();
+        long last = -1;
+        int stable = 0;
+        for (int i = 0; i < 60 && stable < 4; i++) {          // qemu: up to 60 s
+            Thread.sleep(1000);
+            long now = io.github.saefalasalynbtel198.shcport.core.TranslationCache.sizeBytes(dir);
+            stable = now == last ? stable + 1 : 0;
+            last = now;
+        }
+        String after = io.github.saefalasalynbtel198.shcport.core.TranslationCache.summary(dir);
+        System.out.println("[" + tag + "] info: translation cache after SIGQUIT to " + pids.size() + " game process(es) " + pids + ": " + before + " -> " + after);
+        ProcessBuilder lb = new ProcessBuilder(plan.argv.get(0), "--dynacache-list").redirectErrorStream(true);
+        lb.environment().remove("LD_LIBRARY_PATH");
+        lb.environment().putAll(plan.env);
+        lb.environment().put("BOX64_DYNACACHE_FOLDER", dir.getPath());
+        Process lp = lb.start();
+        lp.getOutputStream().close();
+        String list = new String(lp.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        lp.waitFor(300, java.util.concurrent.TimeUnit.SECONDS);
+        int shown = 0;
+        for (String l : list.split("\n")) if (!l.isBlank() && shown++ < 25) System.out.println("  | dynacache-list: " + l);
+        String gl = new String(java.nio.file.Files.readAllBytes(log.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        List<String> loaded = new ArrayList<>(), notSaved = new ArrayList<>();
+        for (String l : gl.split("\n")) {
+            if (l.contains("Loaded DynaCache for")) loaded.add(l.trim());
+            if (l.contains("DynaCache will not serialize")) notSaved.add(l.trim());
+        }
+        for (int i = 0; i < Math.min(8, notSaved.size()); i++) System.out.println("  | " + notSaved.get(i));
+        int files = io.github.saefalasalynbtel198.shcport.core.TranslationCache.fileCount(dir);
+        if (!second) {
+            boolean ok = files > 0;
+            System.out.println("[" + tag + "] check Box64 wrote its translation cache into the private folder: " + (ok ? "PASS " : "FAIL ") + after);
+            return ok ? 0 : 1;
+        }
+        for (int i = 0; i < Math.min(10, loaded.size()); i++) System.out.println("  | " + loaded.get(i));
+        boolean ok = !loaded.isEmpty();
+        System.out.println("[" + tag + "] check second run loaded the cache written by the first run: " + (ok ? "PASS (" + loaded.size() + " file(s) loaded)" : "FAIL"));
+        return ok ? 0 : 1;
+    }
+
+    /** PIDs of processes running the needle (not this tool, not Wine's helper programs). */
+    private static List<Integer> gamePids(String needle) {
+        List<Integer> out = new ArrayList<>();
+        String[] pids = new File("/proc").list();
+        if (pids == null) return out;
+        for (String pid : pids) {
+            if (!pid.matches("\\d+")) continue;
+            try {
+                String cl = new String(java.nio.file.Files.readAllBytes(new File("/proc/" + pid + "/cmdline").toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8).replace('\0', ' ').toLowerCase(java.util.Locale.ROOT);
+                if (cl.contains(needle.toLowerCase(java.util.Locale.ROOT)) && !cl.contains("displaycli") && !cl.contains("start.exe")) out.add(Integer.parseInt(pid));
+            } catch (Exception ignored) {
+                // process ended
+            }
+        }
+        return out;
+    }
+
     private static String gameAffinity(String needle) {
         java.util.Map<String, Integer> lists = new java.util.TreeMap<>();
         int procs = 0;

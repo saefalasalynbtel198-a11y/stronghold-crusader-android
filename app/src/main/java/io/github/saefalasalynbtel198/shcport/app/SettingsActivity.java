@@ -8,6 +8,7 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.Locale;
 
@@ -185,28 +186,65 @@ public final class SettingsActivity extends Activity {
      */
     private void buildPerformance(LinearLayout col) {
         PerfSettingsStore store = new PerfSettingsStore(this);
-        final io.github.saefalasalynbtel198.shcport.core.PerfExperiments[] cur = {store.experiments()};
+        ShcApplication app = (ShcApplication) getApplication();
+        io.github.saefalasalynbtel198.shcport.core.PerfExperiments cur = store.experiments();
         col.addView(Ui.heading(this, "Performance experiments"));
-        col.addView(Ui.muted(this, "For measuring only: each switch changes one setting at the next Start Game. Turn on one "
-                + "at a time and compare with the benchmark log. All off = the tested configuration."));
+        col.addView(Ui.muted(this, "For measuring only, all off by default; applied at the next Start Game. One experiment at a "
+                + "time: turning one on turns the others off. All off = the tested configuration (0.9.0)."));
+        col.addView(Ui.body(this, "Now: " + (cur.isBaseline() ? "all off (baseline)" : cur.key())));
         for (io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X x : io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.values()) {
-            addSwitch(col, x.label, cur[0].isOn(x), (b, on) -> {
-                cur[0] = cur[0].with(x, on);
-                store.save(cur[0]);
+            addSwitch(col, x.label, cur.isOn(x), (b, on) -> {
+                store.save(on ? io.github.saefalasalynbtel198.shcport.core.PerfExperiments.only(x) : store.experiments().with(x, false));
+                b.post(this::build);             // show the other switches turned off
             });
             col.addView(Ui.muted(this, "    " + x.detail));
+            if (x == io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.DYNACACHE) buildCache(col, store, app);
         }
         col.addView(Ui.button(this, "All experiments off", v -> {
             store.resetExperiments();
             build();
         }));
-        addSwitch(col, "Benchmark log (one line per minute while the overlay is shown)", store.benchmark(), (b, on) -> store.setBenchmark(on));
-        java.io.File f = PerfSettingsStore.benchmarkFile(((ShcApplication) getApplication()).paths());
-        col.addView(Ui.muted(this, "Saved in the app's logs; the game screen's Report copies the last 30 lines. "
-                + (f.isFile() ? "Now " + Math.max(0, countLines(f) - 1) + " lines." : "Empty.")));
-        col.addView(Ui.button(this, "Clear benchmark log", v -> {
+        addSwitch(col, "Benchmark log (one line per minute while the overlay is shown) and hitch log", store.benchmark(),
+                (b, on) -> store.setBenchmark(on));
+        java.io.File f = PerfSettingsStore.benchmarkFile(app.paths());
+        java.io.File h = PerfSettingsStore.hitchFile(app.paths());
+        col.addView(Ui.muted(this, "Saved in the app's logs; the game screen's Report copies the last 30 benchmark lines and the "
+                + "last 20 hitches (frames over 100 ms). " + (f.isFile() ? "Now " + Math.max(0, countLines(f) - 1) + " benchmark lines" : "Benchmark log empty")
+                + ", " + (h.isFile() ? Math.max(0, countLines(h) - 1) + " hitches." : "hitch log empty.")));
+        col.addView(Ui.button(this, "Clear benchmark and hitch logs", v -> {
             //noinspection ResultOfMethodCallIgnored
             f.delete();
+            //noinspection ResultOfMethodCallIgnored
+            h.delete();
+            build();
+        }));
+    }
+
+    /** Box64 translation cache (0.9.1): size limit, current size, Clear (not while a game runs). */
+    private void buildCache(LinearLayout col, PerfSettingsStore store, ShcApplication app) {
+        java.io.File dir = app.paths().box64CacheDir();
+        col.addView(Ui.muted(this, "    Size limit (oldest files removed at Start Game when over it); now "
+                + io.github.saefalasalynbtel198.shcport.core.TranslationCache.summary(dir) + ":"));
+        android.widget.RadioGroup g = new android.widget.RadioGroup(this);
+        g.setOrientation(LinearLayout.HORIZONTAL);
+        int limit = store.cacheLimitMb();
+        for (int mb : io.github.saefalasalynbtel198.shcport.core.TranslationCache.LIMITS_MB) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(mb + " MB");
+            rb.setTextColor(Ui.TEXT);
+            g.addView(rb);
+            if (mb == limit) rb.setChecked(true);
+            rb.setOnCheckedChangeListener((b, on) -> { if (on) store.setCacheLimitMb(mb); });
+        }
+        col.addView(g);
+        col.addView(Ui.button(this, "Clear translation cache", v -> {
+            if (app.playLife.active()) {
+                Toast.makeText(this, "Close the game first", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            int n = io.github.saefalasalynbtel198.shcport.core.TranslationCache.clear(dir);
+            Toast.makeText(this, "Translation cache cleared (" + n + " file(s))", Toast.LENGTH_SHORT).show();
             build();
         }));
     }

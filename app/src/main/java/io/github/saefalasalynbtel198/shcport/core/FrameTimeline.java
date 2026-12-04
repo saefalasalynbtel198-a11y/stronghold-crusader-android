@@ -28,6 +28,11 @@ public final class FrameTimeline {
     private long lastRaw = -1, unwrapped;
     private long firstFrame = -1;
     private long ignored;
+    // 0.9.1: frame intervals over HITCH_MS (end time, length), newest last; sequence number of the next one
+    public static final long HITCH_MS = 100;
+    static final int HITCH_CAPACITY = 256;
+    private final long[] hitchEnd = new long[HITCH_CAPACITY], hitchLen = new long[HITCH_CAPACITY];
+    private long hitchSeq;
 
     public FrameTimeline(int screenWidth, int screenHeight) {
         screenArea = (long) Math.max(1, screenWidth) * Math.max(1, screenHeight);
@@ -67,6 +72,15 @@ public final class FrameTimeline {
         acc += area;
         if (acc < frameArea) return false;
         lastFrameArea = acc;
+        if (count > 0) {
+            long prev = frames[(head - 1 + CAPACITY) % CAPACITY];
+            if (t - prev > HITCH_MS) {
+                int i = (int) (hitchSeq % HITCH_CAPACITY);
+                hitchEnd[i] = t;
+                hitchLen[i] = t - prev;
+                hitchSeq++;
+            }
+        }
         lastFrameT = t;
         acc = 0;
         accStart = -1;
@@ -76,6 +90,25 @@ public final class FrameTimeline {
         total++;
         if (firstFrame < 0) firstFrame = t;
         return true;
+    }
+
+    /** Server time (continuous ms) of the latest frame, or -1 (0.9.1). */
+    public synchronized long lastFrameMs() { return count == 0 ? -1 : frames[(head - 1 + CAPACITY) % CAPACITY]; }
+
+    /** Sequence number after the latest recorded hitch (0.9.1). */
+    public synchronized long hitchSequence() { return hitchSeq; }
+
+    /**
+     * Hitches (frame intervals over {@link #HITCH_MS}) recorded from sequence number {@code from}: each element is
+     * {end server ms, length ms}; older ones than the last {@link #HITCH_CAPACITY} are lost (0.9.1).
+     */
+    public synchronized java.util.List<long[]> hitchesSince(long from) {
+        java.util.List<long[]> out = new java.util.ArrayList<>();
+        for (long q = Math.max(from, hitchSeq - HITCH_CAPACITY); q < hitchSeq; q++) {
+            int i = (int) (q % HITCH_CAPACITY);
+            out.add(new long[] {hitchEnd[i], hitchLen[i]});
+        }
+        return out;
     }
 
     /** The latest X server time seen (continuous ms), or -1. */

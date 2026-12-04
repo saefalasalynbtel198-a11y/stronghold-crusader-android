@@ -81,4 +81,17 @@ public class ResourceMathTest {
         assertEquals(812, ResourceMath.meminfoKiB("MemTotal: 1 kB\nDirty:             812 kB\nWriteback:  0 kB\n", "Dirty"));
         assertEquals(0, ResourceMath.meminfoKiB("Dirty: 812 kB\nWriteback:  0 kB\n", "Writeback"));
     }
+
+    /** 0.9.1: the game's nice value and Android scheduling groups. */
+    @Test
+    public void niceAndCgroups() {
+        String stat = "4242 (Stronghold Cr) S 1 1 1 0 -1 4194560 100 0 0 0 1500 250 0 0 30 10 9 0 100 1 1";
+        assertEquals(10, ResourceMath.niceFromStat(stat));
+        assertEquals(Integer.MIN_VALUE, ResourceMath.niceFromStat("garbage"));
+        assertEquals(Integer.MIN_VALUE, ResourceMath.niceFromStat(null));
+        String cg = "5:schedtune:/top-app\n4:memory:/\n3:cpuset:/top-app\n2:cpu:/top-app\n0::/uid_10254/pid_19368\n";
+        assertEquals("schedtune /top-app, cpuset /top-app, cpu /top-app", ResourceMath.cgroupSummary(cg));
+        assertEquals(null, ResourceMath.cgroupSummary("0::/uid_10254/pid_19368\n"));
+        assertEquals(null, ResourceMath.cgroupSummary(null));
+    }
 }

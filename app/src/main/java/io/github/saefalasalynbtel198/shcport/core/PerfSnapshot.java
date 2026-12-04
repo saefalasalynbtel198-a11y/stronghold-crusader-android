@@ -49,6 +49,10 @@ public final class PerfSnapshot {
     public double overlayCostMs = -1;        // overlay's own CPU, ms per second
     public String experiments;               // "baseline" or the active experiments
     public String benchmark;                 // benchmark log state
+    // 0.9.1
+    public String gameSched;                 // the game process's nice value and Android scheduling groups
+    public String perfHint;                  // performance hint experiment state, null when off
+    public String translationCache;          // Box64 translation cache experiment state, null when off
 
     public static Level fpsLevel(double fps) {
         if (fps < 0) return Level.NONE;
@@ -87,6 +91,7 @@ public final class PerfSnapshot {
         if (topThreads != null && !topThreads.isEmpty()) l.add("Threads     " + String.join("  ", topThreads));
         if (gameAffinity != null) l.add("Game CPUs   allowed " + gameAffinity + (pinnedOneCore ? "  (PINNED TO ONE CORE)" : ""));
         if (coreFreqs != null) l.add("Core MHz    " + coreFreqs);
+        if (gameSched != null) l.add("Game sched  " + gameSched);
         l.add("RAM         " + mb(ramKiB) + "  peak " + mb(peakKiB) + "  " + trend());
         l.add("Display     X " + or(xScreen) + "  game " + or(gameResolution) + "  " + or(scaling));
         l.add("Pipeline    " + or(pipeline) + (uploadMs >= 0 ? String.format(Locale.ROOT, ", upload %.1f ms", uploadMs) : ""));
@@ -101,6 +106,8 @@ public final class PerfSnapshot {
                 + or(thermal) + (throttling ? "  THROTTLING" : ""));
         l.add("Overlay     " + (overlayCostMs < 0 ? "cost N/A" : String.format(Locale.ROOT, "cost %.1f ms CPU/s", overlayCostMs))
                 + "  experiments " + or(experiments) + (benchmark != null ? "  benchmark " + benchmark : ""));
+        if (perfHint != null) l.add("Perf hint   " + perfHint);
+        if (translationCache != null) l.add("Box64 cache " + translationCache);
         return l;
     }
 

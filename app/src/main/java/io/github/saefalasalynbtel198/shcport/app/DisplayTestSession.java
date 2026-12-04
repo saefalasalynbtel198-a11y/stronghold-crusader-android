@@ -353,6 +353,8 @@ final class DisplayTestSession {
     private String iniKey = "";
     /** Play mode: Settings → Performance experiments for this session (0.9.0; all off = 0.8.0). */
     volatile io.github.saefalasalynbtel198.shcport.core.PerfExperiments experiments = new io.github.saefalasalynbtel198.shcport.core.PerfExperiments();
+    /** 0.9.1: state lines of the optional experiments for the report (null = experiment off). */
+    volatile String perfHintStatus, translationCacheStatus;
     private Runnable onXvfbReadyLater;
 
     /**
@@ -597,6 +599,43 @@ final class DisplayTestSession {
         }
     }
 
+    /**
+     * Translation cache experiment (0.9.1): Box64 writes its cache when a process exits normally or receives SIGQUIT
+     * (Box64 0.3.8: SerializeAllMapping in its SIGQUIT path), but "wineserver -k" ends the processes with SIGKILL. So
+     * before stopping, the game's Box64 process(es) get SIGQUIT and the app waits (up to 8 s) until the cache folder
+     * stops growing. The game is being closed anyway at this point.
+     */
+    private void flushTranslationCache() {
+        File dir = paths.box64CacheDir();
+        String before = io.github.saefalasalynbtel198.shcport.core.TranslationCache.summary(dir);
+        List<Integer> pids = GameProcesses.scan().game;
+        for (int pid : pids) {
+            try {
+                android.system.Os.kill(pid, android.system.OsConstants.SIGQUIT);
+            } catch (Exception e) {
+                log("translation cache: SIGQUIT to " + pid + " failed: " + e.getMessage());
+            }
+        }
+        long last = -1;
+        int stable = 0;
+        for (int i = 0; i < 16 && stable < 3; i++) {
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            long now = io.github.saefalasalynbtel198.shcport.core.TranslationCache.sizeBytes(dir);
+            stable = now == last ? stable + 1 : 0;
+            last = now;
+        }
+        String after = io.github.saefalasalynbtel198.shcport.core.TranslationCache.summary(dir);
+        String msg = "saved at stop (" + pids.size() + " game process(es) asked): " + before + " -> " + after;
+        log("translation cache: " + msg);
+        String st = translationCacheStatus;
+        translationCacheStatus = (st == null ? "" : st + "; ") + msg;
+    }
+
     /** Lines of the game's Wine log worth reading: errors and the DLLs that matter for this game. */
     private String gameLogDigest() {
         if (wineLog == null) return "(no game log)";
@@ -616,7 +655,9 @@ final class DisplayTestSession {
         }
         for (String e : seenErr) err.append(e).append('\n');
         return "DLLs loaded: " + loaded + " lines; relevant:\n" + (dll.length() == 0 ? "(none)\n" : dll)
-                + "Distinct err: lines (first 40):\n" + (err.length() == 0 ? "(none)\n" : err);
+                + "Distinct err: lines (first 40):\n" + (err.length() == 0 ? "(none)\n" : err)
+                + "Box64 untranslatable instructions (run in the slow interpreter): "
+                + io.github.saefalasalynbtel198.shcport.core.Box64LogDigest.missingOpcodes(all, 10) + "\n";
     }
 
     /** Called about once a second by the activity while the test runs. */
@@ -698,6 +739,9 @@ final class DisplayTestSession {
         if (state == State.STOPPED) return;
         State before = state;
         set(State.STOPPING, "Stopping");
+        if (wine != null && game && experiments.isOn(io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.DYNACACHE)) {
+            flushTranslationCache();
+        }
         if (wine != null) {
             log(run("wineserver -k", Arrays.asList(rt.box64().getPath(), new File(rt.wineBinDir(), "wineserver").getPath(), "-k"),
                     baseWineEnv(), 30));
@@ -786,7 +830,17 @@ final class DisplayTestSession {
         StringBuilder r = new StringBuilder(play ? "SHC Port " + BuildConfig.VERSION_NAME + " game session (Start Game)\n"
                 : "SHC port game launch test — diagnostic\n");
         r.append("Result: ").append(state).append(error != null ? " — " + error : "").append('\n');
-        if (play) r.append("Performance experiments: ").append(experiments.key()).append('\n');
+        if (play) {
+            r.append("Performance experiments: ").append(experiments.key()).append('\n');
+            if (game && wine != null && wine.isAlive()) {
+                GameProcesses gp = GameProcesses.scan();
+                String sched = gp.game.isEmpty() ? null : GameProcesses.schedSummary(gp.game.get(0));
+                r.append("Game scheduling: ").append(sched == null ? "N/A" : sched)
+                        .append(gp.xvfb > 0 && GameProcesses.schedSummary(gp.xvfb) != null ? "; Xvfb " + GameProcesses.schedSummary(gp.xvfb) : "").append('\n');
+            }
+            if (perfHintStatus != null) r.append("Performance hint: ").append(perfHintStatus).append('\n');
+            if (translationCacheStatus != null) r.append("Box64 translation cache: ").append(translationCacheStatus).append('\n');
+        }
         r.append("Game executable: ").append(gameExe == null ? "-" : gameExe.name + " — " + gameExe.classification.support
                 + " (" + gameExe.classification.label + ")").append('\n');
         r.append("Game files check (before/after): ").append(gameFilesCheck).append('\n');

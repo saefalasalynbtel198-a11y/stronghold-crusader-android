@@ -19,7 +19,20 @@ public final class PerfExperiments {
         /** Box64 BOX64_DYNAREC_BIGBLOCK=3: larger translation blocks. */
         BIGBLOCK("bigblock3", "Box64: bigger code blocks (BIGBLOCK=3)", "BOX64_DYNAREC_BIGBLOCK=3 (Box64 0.3.8, documented)"),
         /** cnc-ddraw maxfps=0: no frame limiter in cnc-ddraw. */
-        NO_LIMITER("no-limiter", "cnc-ddraw: no frame limiter", "cnc-ddraw maxfps=0 (default 60)");
+        NO_LIMITER("no-limiter", "cnc-ddraw: no frame limiter", "cnc-ddraw maxfps=0 (default 60)"),
+        /**
+         * 0.9.1: Android's performance hint API (PerformanceHintManager, Android 12+) for the game's busiest threads and
+         * Xvfb, target 16.7 ms per frame, actual frame times reported; only while the game screen is shown. Changes
+         * nothing in the game's configuration or environment.
+         */
+        PERF_HINT("perf-hint", "Android performance hint (CPU speed for the game)",
+                "PerformanceHintManager: target 16.7 ms per frame, actual frame times; stops when paused, closed or hot"),
+        /**
+         * 0.9.1: Box64 DynaCache (BOX64_DYNACACHE=1, documented in Box64 0.3.8): translated code saved in the app's
+         * private storage and reused by later sessions; size limit and Clear in Settings.
+         */
+        DYNACACHE("dynacache", "Box64 translation cache (DynaCache)",
+                "BOX64_DYNACACHE=1 + BOX64_DYNACACHE_FOLDER in app storage (Box64 0.3.8, documented); size limit below");
 
         public final String key, label, detail;
 
@@ -59,10 +72,28 @@ public final class PerfExperiments {
         return k.isEmpty() ? "baseline" : String.join("+", k);
     }
 
-    /** The game's Wine/Box64 environment with the active experiments (other keys untouched). */
-    public void applyEnv(Map<String, String> env) {
+    /**
+     * The game's Wine/Box64 environment with the active experiments (other keys untouched). {@code cacheDir}: folder
+     * for the translation cache (required when {@link X#DYNACACHE} is on).
+     */
+    public void applyEnv(Map<String, String> env, String cacheDir) {
         if (on.get(X.CALLRET)) env.put("BOX64_DYNAREC_CALLRET", "1");
         if (on.get(X.BIGBLOCK)) env.put("BOX64_DYNAREC_BIGBLOCK", "3");
+        if (on.get(X.DYNACACHE)) {
+            if (cacheDir == null) throw new IllegalArgumentException("translation cache needs a folder");
+            env.put("BOX64_DYNACACHE", "1");
+            env.put("BOX64_DYNACACHE_FOLDER", cacheDir);
+        }
+    }
+
+    /** Only {@code x} on, every other experiment off (0.9.1: Settings allow one experiment at a time). */
+    public static PerfExperiments only(X x) { return new PerfExperiments().with(x, true); }
+
+    /** Number of experiments switched on. */
+    public int count() {
+        int n = 0;
+        for (boolean b : on.values()) if (b) n++;
+        return n;
     }
 
     /** cnc-ddraw settings with the active experiments. */

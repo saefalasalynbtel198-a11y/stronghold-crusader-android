@@ -70,6 +70,9 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     private DisplayTestSession perfSession;
     private OverlaySettings perfSettings = OverlaySettings.DEFAULTS;
     private boolean perfHidden;
+    // Performance hint experiment (0.9.1): only while the game screen is shown and the game runs
+    private PerfHintController perfHint;
+    private DisplayTestSession hintSession;
     /** Debug builds, started with --es shc.overlay-test 1 (CI): the panel shown without a game, touches logged. */
     private boolean overlayTest;
 
@@ -194,10 +197,24 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         s.requestedScreen = DisplayResolution.resolve(mode, surface.getWidth(), surface.getHeight(),
                 DisplaySettingsStore.totalMemory(this));
         s.scaling = display.loadScaling();       // Display Scaling Mode: fixed for this session
-        // Settings → Performance experiments (0.9.0; all off = 0.8.0): ddraw.ini via the session, Box64 via the env
-        io.github.saefalasalynbtel198.shcport.core.PerfExperiments px = new PerfSettingsStore(this).experiments();
+        // Settings → Performance experiments (0.9.0; all off = 0.8.0): ddraw.ini via the session, Box64 via the env;
+        // 0.9.1: performance hint (app side only, see updateHint) and the Box64 translation cache (env + folder)
+        PerfSettingsStore ps = new PerfSettingsStore(this);
+        io.github.saefalasalynbtel198.shcport.core.PerfExperiments px = ps.experiments();
         s.experiments = px;
-        px.applyEnv(s.extraGameEnv);
+        java.io.File cache = app.paths().box64CacheDir();
+        if (px.isOn(io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.DYNACACHE)) {
+            //noinspection ResultOfMethodCallIgnored
+            cache.mkdirs();
+            int limit = ps.cacheLimitMb();
+            String trim = io.github.saefalasalynbtel198.shcport.core.TranslationCache.enforceLimit(cache, limit * 1048576L);
+            s.translationCacheStatus = "on, limit " + limit + " MB; at start " + trim;
+            s.log("translation cache: " + s.translationCacheStatus + ", folder " + cache);
+        }
+        if (px.isOn(io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.PERF_HINT)) {
+            s.perfHintStatus = "on: starts when the game picture is shown";
+        }
+        px.applyEnv(s.extraGameEnv, cache.getPath());
         surface.setGameSize(X11DisplayPlan.WIDTH, X11DisplayPlan.HEIGHT, ScalingMode.PRESERVE);
         startSound(s);
         app.playSession = s;
@@ -301,6 +318,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
 
     private void restart() {
         stopPerf();
+        stopHint("restart");
         renderer.setSource(null);
         attachedSource = false;
         overlay.setText("Stopping the previous session…");
@@ -321,6 +339,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
 
     private void exitGame() {
         stopPerf();
+        stopHint("exit");
         renderer.setSource(null);
         view.requestRender();
         Toast.makeText(this, "Closing the game…", Toast.LENGTH_SHORT).show();
@@ -337,7 +356,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         AudioBridge audio = app.playAudio;
         String sound = audio == null ? "Sound: off or not available\n" : String.join("\n", audio.describe()) + "\n";
         if (in != null) text = "Input: " + in.status + ", " + in.sent + " events sent\n" + sound + text;
-        text = text + benchmarkTail();
+        text = text + benchmarkTail() + hitchTail();
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cm.setPrimaryClip(ClipData.newPlainText("SHC Port game report", text));
         Toast.makeText(this, "Report copied (also saved in the app's logs)", Toast.LENGTH_SHORT).show();
@@ -355,6 +374,21 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
             return sb.toString();
         } catch (Exception e) {
             return "\nBenchmark log: " + e.getMessage() + "\n";
+        }
+    }
+
+    /** The last frame intervals over 100 ms (0.9.1, written with the benchmark log), for the report. */
+    private String hitchTail() {
+        java.io.File f = PerfSettingsStore.hitchFile(app.paths());
+        if (!f.isFile()) return "";
+        try {
+            java.util.List<String> lines = java.nio.file.Files.readAllLines(f.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+            int from = Math.max(1, lines.size() - 20);
+            StringBuilder sb = new StringBuilder("\nHitch log (" + (lines.size() - 1) + " lines, last 20):\n").append(lines.get(0)).append('\n');
+            for (int i = from; i < lines.size(); i++) sb.append(lines.get(i)).append('\n');
+            return sb.toString();
+        } catch (Exception e) {
+            return "\nHitch log: " + e.getMessage() + "\n";
         }
     }
 
@@ -408,6 +442,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
                 overlayBox.setVisibility(View.GONE);
             }
             updatePerf();
+            updateHint();
             ui.postDelayed(this, 1000);
         }
     };
@@ -439,6 +474,8 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
             PerformanceMonitor m = new PerformanceMonitor(this, s, renderer.stats, app.playAudio, a != null && a.enabled, hz, ui,
                     p -> { if (perfMonitor != null && !perfMonitor.isStopped()) perfView.show(p); }, s.experiments.key(),
                     new PerfSettingsStore(this).benchmark() ? PerfSettingsStore.benchmarkFile(app.paths()) : null);
+            m.hintStatus = () -> s.perfHintStatus;
+            m.cacheStatus = () -> s.translationCacheStatus;
             perfMonitor = m;
             perfSession = s;
             perfView.show(new io.github.saefalasalynbtel198.shcport.core.PerfSnapshot());
@@ -460,6 +497,34 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         }
         perfSession = null;
         if (!overlayTest) perfView.setVisibility(View.GONE);
+    }
+
+    /**
+     * Performance hint experiment (0.9.1): runs only while the switch is on, the game screen is shown and the game
+     * picture is on screen; stopped otherwise (pause, Home, exit, restart, game end).
+     */
+    private void updateHint() {
+        if (overlayTest) return;
+        DisplayTestSession s = app.playSession;
+        boolean want = resumed && s != null && s.state == DisplayTestSession.State.RUNNING && attachedSource
+                && s.experiments.isOn(io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.PERF_HINT);
+        if (want && (perfHint == null || hintSession != s)) {
+            stopHint("restarted");
+            PerfHintController h = new PerfHintController(this, s);
+            perfHint = h;
+            hintSession = s;
+            s.log("performance hint: starting");
+            h.start();
+        } else if (!want && perfHint != null) {
+            stopHint(resumed ? "game not running" : "game screen paused");
+        }
+    }
+
+    private void stopHint(String why) {
+        PerfHintController h = perfHint;
+        perfHint = null;
+        hintSession = null;
+        if (h != null) h.stop(why);
     }
 
     /** Long press on Report: hide or show the overlay for this game (Settings keep it enabled). */
@@ -498,6 +563,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         perfSettings = new OverlaySettingsStore(this).load();   // changes in Settings apply on return
         perfView.apply(perfSettings);
         updatePerf();
+        updateHint();
         AudioBridge audio = app.playAudio;
         if (audio != null && !focusLost) audio.setPaused(false);
         Choreographer.getInstance().postFrameCallback(this);
@@ -507,6 +573,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     protected void onPause() {
         resumed = false;
         stopPerf();                              // nothing is measured while the game screen is not shown
+        stopHint("game screen paused");          // no performance hint while the game is not on screen
         Choreographer.getInstance().removeFrameCallback(this);
         surface.releaseAll();
         AudioBridge audio = app.playAudio;
@@ -522,6 +589,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     protected void onDestroy() {
         ui.removeCallbacks(tick);
         stopPerf();
+        stopHint("game screen closed");
         renderer.setSource(null);
         super.onDestroy();
     }

@@ -60,12 +60,16 @@ final class PerformanceMonitor {
     private final String experiments;
     private final File benchmarkFile;     // null = benchmark log off
     private volatile int framesTid = -1;
+    // 0.9.1: states of the optional experiments (shown and logged; null = not running), hitch log
+    volatile java.util.function.Supplier<String> hintStatus, cacheStatus;
+    private final File hitchFile;         // null = off (written with the benchmark log)
 
     PerformanceMonitor(Context context, DisplayTestSession session, FramebufferRenderer.Stats renderStats, AudioBridge audio,
                        boolean soundEnabled, float refreshHz, Handler ui, Consumer<PerfSnapshot> sink, String experiments,
                        File benchmarkFile) {
         this.experiments = experiments;
         this.benchmarkFile = benchmarkFile;
+        this.hitchFile = benchmarkFile == null ? null : new File(benchmarkFile.getParentFile(), "hitches.csv");
         this.context = context.getApplicationContext();
         this.session = session;
         this.renderStats = renderStats;
@@ -168,8 +172,8 @@ final class PerformanceMonitor {
     private String coreFreqs;
     private long[] maxFreq;
     private int samples;
-    private static final String[] WINE_HELPERS = {"services.exe", "winedevice.exe", "plugplay.exe", "explorer.exe", "rpcss.exe",
-            "svchost.exe", "conhost.exe", "start.exe", "tabtip.exe", "wineboot.exe", "winemenubuilder.exe"};
+    private String gameSched;
+    private long hitchSeen = -1;
 
     private void sampleLoop() {
         samplerTid = android.os.Process.myTid();
@@ -209,17 +213,11 @@ final class PerformanceMonitor {
         // processes: the app, Xvfb and Wine/Box64 (the list is refreshed every 5 s)
         if (now - lastPidScanMs >= 5000 || pids.isEmpty()) {
             lastPidScanMs = now;
-            List<Integer> found = ProcInfo.find("/x11/Xvfb", "/wine/bin/wine", "wineserver", ".exe", "box64");
-            winePids = 0;
-            for (int pid : found) if (!ProcInfo.cmdline(pid).contains("/x11/Xvfb")) winePids++;
-            List<Integer> games = new ArrayList<>();
-            xvfbPid = -1;
-            for (int pid : found) {
-                String cl = ProcInfo.cmdline(pid);
-                if (cl.contains("/x11/Xvfb")) xvfbPid = pid;
-                else if (cl.toLowerCase(java.util.Locale.ROOT).contains(".exe") && !isHelper(cl)) games.add(pid);
-            }
-            gamePids = games;
+            GameProcesses gp = GameProcesses.scan();
+            List<Integer> found = new ArrayList<>(gp.all);
+            winePids = gp.winePids;
+            xvfbPid = gp.xvfb;
+            gamePids = gp.game;
             found.add(android.os.Process.myPid());
             pids = found;
         }
@@ -281,6 +279,7 @@ final class PerformanceMonitor {
             lastDeviceMs = now;
             readDevice();
             readFreqAndMeminfo();
+            readGameSched();
         }
         sampleThreads(p, elapsed);
         sampleXvfb(p, elapsed);
@@ -290,6 +289,10 @@ final class PerformanceMonitor {
         long up = renderStats.uploadMicros;
         p.uploadMs = up > 0 ? up / 1000.0 : -1;
         p.experiments = experiments;
+        p.gameSched = gameSched;
+        java.util.function.Supplier<String> hs = hintStatus, cs = cacheStatus;
+        p.perfHint = hs == null ? null : hs.get();
+        p.translationCache = cs == null ? null : cs.get();
         // the overlay's own cost: CPU of its two threads per second
         long ot = threadTicks(samplerTid) + Math.max(0, threadTicks(framesTid));
         if (lastOverlayTicks >= 0 && elapsed > 0 && ot >= lastOverlayTicks) {
@@ -301,6 +304,7 @@ final class PerformanceMonitor {
             p.benchmark = "on (" + benchmarkLines + " lines)";
             if (samples % 60 == 0 && p.frames != null && p.frames.seconds >= 50) writeBenchmark(p, now);
         }
+        if (hitchFile != null && m != null && fpsUnavailable == null) writeHitches(m, p, now);
         p.batteryPercent = battery;
         p.batteryTempC = batteryTemp;
         p.thermal = thermal;
@@ -330,10 +334,13 @@ final class PerformanceMonitor {
         }
     }
 
-    private boolean isHelper(String cmdline) {
-        String c = cmdline.toLowerCase(java.util.Locale.ROOT);
-        for (String h : WINE_HELPERS) if (c.contains(h)) return true;
-        return false;
+    /** nice value and Android scheduling groups of the game's first process (0.9.1; read every 5 s). */
+    private void readGameSched() {
+        if (gamePids.isEmpty()) {
+            gameSched = null;
+            return;
+        }
+        gameSched = GameProcesses.schedSummary(gamePids.get(0));
     }
 
     private static long threadTicks(int tid) {
@@ -450,7 +457,10 @@ final class PerformanceMonitor {
     private int benchmarkLines;
     static final String BENCH_HEADER = "time,app,experiments,x_screen,scaling,minutes_since_start,seconds,avg_fps,median_fps,min_fps,"
             + "low1_fps,mean_ms,p95_ms,p99_ms,max_ms,hitches_50ms,hitches_100ms,shown_per_s,cpu_pct_all_cores,top_thread,"
-            + "top_thread_pct,top_thread_cpu,game_cpus_allowed,ram_mb,battery_temp_c,thermal,audio,underruns,overlay_ms_per_s";
+            + "top_thread_pct,top_thread_cpu,game_cpus_allowed,ram_mb,battery_temp_c,thermal,audio,underruns,overlay_ms_per_s,"
+            + "core_mhz,threads,game_sched,perf_hint,translation_cache";
+    static final String HITCH_HEADER = "time,app,experiments,minutes_since_start,hitch_ms,game_fps_now,threads,core_mhz,"
+            + "xvfb_faults_per_s,audio_underruns,thermal,perf_hint";
 
     /** One line per minute: the statistics of the last 60 s and the conditions (benchmark mode, 0.9.0). */
     private void writeBenchmark(PerfSnapshot p, long now) {
@@ -470,18 +480,72 @@ final class PerformanceMonitor {
                 d1(f.p95FrameTimeMs), d1(f.p99FrameTimeMs), d1(f.maxFrameTimeMs), String.valueOf(f.spikes50), String.valueOf(f.spikes100),
                 String.valueOf(p.shownPerSecond), d1(p.cpuPercent), top, topPct, topCpu, p.gameAffinity == null ? "" : p.gameAffinity.replace(",", ";"),
                 p.ramKiB < 0 ? "" : String.valueOf(p.ramKiB / 1024), Double.isNaN(p.batteryTempC) ? "" : d1(p.batteryTempC),
-                String.valueOf(p.thermal), String.valueOf(p.audio).replace(",", ";"), String.valueOf(p.audioUnderruns), d1(p.overlayCostMs));
+                String.valueOf(p.thermal), String.valueOf(p.audio).replace(",", ";"), String.valueOf(p.audioUnderruns), d1(p.overlayCostMs),
+                csv(p.coreFreqs), p.topThreads == null ? "" : csv(String.join("; ", p.topThreads)), csv(p.gameSched),
+                csv(p.perfHint), csv(p.translationCache));
+        if (append(benchmarkFile, BENCH_HEADER, line)) benchmarkLines++;
+    }
+
+    /**
+     * One line per frame interval over 100 ms (0.9.1), with what was going on in the same second: busiest game threads
+     * and their cores, clock speeds (read again for the line), Xvfb faults, sound underruns, thermal status.
+     */
+    private void writeHitches(X11FrameMonitor m, PerfSnapshot p, long now) {
+        FrameTimeline t = m.timeline();
+        if (hitchSeen < 0) {
+            hitchSeen = t.hitchSequence();      // only hitches from now on
+            return;
+        }
+        List<long[]> h = t.hitchesSince(hitchSeen);
+        if (h.isEmpty()) return;
+        hitchSeen = t.hitchSequence();
+        readFreqAndMeminfo();
+        p.coreFreqs = coreFreqs;
+        long started = session.gameStartedAtMs();
+        long serverNow = t.lastServerMs() + (m.lastEventNanos > 0 ? (System.nanoTime() - m.lastEventNanos) / 1_000_000 : 0);
+        for (long[] e : h) {
+            long at = System.currentTimeMillis() - Math.max(0, serverNow - e[0]);
+            String line = String.join(",", new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.ROOT).format(new java.util.Date(at)),
+                    io.github.saefalasalynbtel198.shcport.BuildConfig.VERSION_NAME, experiments,
+                    started > 0 ? String.format(java.util.Locale.ROOT, "%.2f", (now - Math.max(0, serverNow - e[0]) - started) / 60000.0) : "",
+                    String.valueOf(e[1]), p.frames == null ? "" : String.valueOf(p.frames.fps),
+                    p.topThreads == null ? "" : csv(String.join("; ", p.topThreads)), csv(coreFreqs),
+                    p.xvfbFaultsPerSec < 0 ? "" : d1(p.xvfbFaultsPerSec), String.valueOf(p.audioUnderruns), String.valueOf(p.thermal), csv(p.perfHint));
+            append(hitchFile, HITCH_HEADER, line);
+        }
+    }
+
+    private static String csv(String s) { return s == null ? "" : s.replace(",", ";").replace("\n", " "); }
+
+    /**
+     * Appends a line, writing the header first to a new file; a file with another header (an older version's log) is
+     * kept as name-old.csv and a new one started.
+     */
+    static boolean append(File f, String header, String line) {
         try {
-            boolean head = !benchmarkFile.isFile();
             //noinspection ResultOfMethodCallIgnored
-            benchmarkFile.getParentFile().mkdirs();
-            try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(benchmarkFile, true), StandardCharsets.UTF_8)) {
-                if (head) w.write(BENCH_HEADER + "\n");
+            f.getParentFile().mkdirs();
+            if (f.isFile()) {
+                String first;
+                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f))) {
+                    first = r.readLine();
+                }
+                if (first != null && !first.equals(header)) {
+                    File old = new File(f.getParentFile(), f.getName().replace(".csv", "-old.csv"));
+                    //noinspection ResultOfMethodCallIgnored
+                    old.delete();
+                    //noinspection ResultOfMethodCallIgnored
+                    f.renameTo(old);
+                }
+            }
+            boolean head = !f.isFile();
+            try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(f, true), StandardCharsets.UTF_8)) {
+                if (head) w.write(header + "\n");
                 w.write(line + "\n");
             }
-            benchmarkLines++;
+            return true;
         } catch (Exception ignored) {
-            // the overlay keeps working without the log
+            return false;                       // the overlay keeps working without the log
         }
     }
 

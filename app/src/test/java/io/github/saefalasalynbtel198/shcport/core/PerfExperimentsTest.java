@@ -18,7 +18,7 @@ public class PerfExperimentsTest {
         RuntimeLayout rt = new RuntimeLayout(new File("/rt"));
         Map<String, String> e = new LinkedHashMap<>(WineLaunchPlan.build(rt, new File("/p"), new File("/g"), "Stronghold Crusader.exe",
                 new File("/t"), 37, java.util.Collections.<String>emptyList()).env);
-        p.applyEnv(e);
+        p.applyEnv(e, "/data/cache/box64-cache");
         return e;
     }
 
@@ -51,6 +51,41 @@ public class PerfExperimentsTest {
         assertEquals("60", new CncDdrawConfig().get("maxfps"));
         assertFalse(env(base).containsKey("BOX64_DYNAREC_CALLRET"));
         assertFalse(env(base).containsKey("BOX64_DYNAREC_BIGBLOCK"));
+        assertFalse(env(base).containsKey("BOX64_DYNACACHE"));
+        assertFalse(env(base).containsKey("BOX64_DYNACACHE_FOLDER"));
+    }
+
+    /** 0.9.1: the performance hint changes nothing in the game's ini or environment; the cache adds exactly two keys. */
+    @Test
+    public void newExperimentsChangeOnlyTheirOwnSettings() {
+        String base = new CncDdrawConfig().toIni();
+        Map<String, String> baseEnv = env(new PerfExperiments());
+        PerfExperiments h = PerfExperiments.only(PerfExperiments.X.PERF_HINT);
+        assertEquals(base, h.applyIni(new CncDdrawConfig()).toIni());
+        assertTrue(diff(baseEnv, env(h)).isEmpty());
+        assertEquals("perf-hint", h.key());
+
+        PerfExperiments d = PerfExperiments.only(PerfExperiments.X.DYNACACHE);
+        assertEquals(base, d.applyIni(new CncDdrawConfig()).toIni());
+        assertEquals("{BOX64_DYNACACHE=1, BOX64_DYNACACHE_FOLDER=/data/cache/box64-cache}", diff(baseEnv, env(d)).toString());
+        try {
+            d.applyEnv(new HashMap<>(), null);
+            org.junit.Assert.fail("a cache without a folder must be refused");
+        } catch (IllegalArgumentException expected) {
+            // Box64 would otherwise write into the home folder
+        }
+    }
+
+    /** 0.9.1: Settings keep one experiment at a time. */
+    @Test
+    public void onlyOneAtATime() {
+        for (PerfExperiments.X x : PerfExperiments.X.values()) {
+            PerfExperiments o = PerfExperiments.only(x);
+            assertEquals(1, o.count());
+            assertTrue(o.isOn(x));
+            assertEquals(x.key, o.key());
+        }
+        assertEquals(0, new PerfExperiments().count());
     }
 
     @Test

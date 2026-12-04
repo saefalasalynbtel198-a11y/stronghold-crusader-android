@@ -38,6 +38,9 @@ public final class AppPaths {
     /** Private copy of the imported game in internal storage, where Wine can map its code executable (step 3.3). */
     public File privateGameDir() { return new File(internal, "game-private"); }
 
+    /** Box64 translation cache (0.9.1 experiment; private storage, never inside the game copy or the runtime). */
+    public File box64CacheDir() { return new File(internal, "box64-cache"); }
+
     public File logsDir() { return mkdirs(new File(internal, "logs")); }
 
     public File crashLog() { return new File(logsDir(), "last-crash.txt"); }
