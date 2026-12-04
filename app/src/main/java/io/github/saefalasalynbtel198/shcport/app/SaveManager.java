@@ -12,9 +12,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+
+import io.github.saefalasalynbtel198.shcport.core.SaveLocations;
 
 /** Lists, exports and imports save games (*.sav) through the Storage Access Framework. */
 public final class SaveManager {
@@ -27,24 +27,20 @@ public final class SaveManager {
         this.paths = paths;
     }
 
-    /** Folder new saves are imported into: the first existing candidate, else the game's own saves folder. */
+    /**
+     * Folder new saves are imported into: the save folder the game already uses (0.9.2: found among every Wine user,
+     * the private copy and the import), or null when the game has not written a save yet.
+     */
     public File primarySaveDir() {
-        for (File d : paths.saveDirCandidates()) if (d.isDirectory()) return d;
-        return new File(paths.gameDir(), "saves");
+        return SaveLocations.importTarget(paths.prefixDir(), paths.privateGameDir(), paths.gameDir());
     }
 
     public List<File> listSaves() {
-        List<File> out = new ArrayList<>();
-        for (File d : paths.saveDirCandidates()) {
-            File[] files = d.listFiles();
-            if (files == null) continue;
-            for (File f : files) if (isSave(f.getName()) && f.isFile()) out.add(f);
-        }
-        return out;
+        return SaveLocations.saves(paths.prefixDir(), paths.privateGameDir(), paths.gameDir());
     }
 
     static boolean isSave(String name) {
-        return name.toLowerCase(Locale.ROOT).endsWith(".sav");
+        return SaveLocations.isSave(name);
     }
 
     /** Copies every save file into the chosen folder. Returns the number of files written. */
@@ -68,7 +64,7 @@ public final class SaveManager {
     public int importFrom(Uri treeUri) throws IOException {
         ContentResolver resolver = context.getContentResolver();
         File dest = primarySaveDir();
-        if (!dest.isDirectory() && !dest.mkdirs()) throw new IOException("Cannot create " + dest);
+        if (dest == null) throw new IOException("the game has not saved yet, so its save folder is unknown: start the game, save once, then import");
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri));
         int count = 0;
         try (Cursor c = resolver.query(children, new String[] {

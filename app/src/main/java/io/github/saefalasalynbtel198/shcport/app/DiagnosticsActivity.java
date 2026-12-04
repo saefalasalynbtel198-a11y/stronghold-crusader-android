@@ -70,6 +70,7 @@ public final class DiagnosticsActivity extends Activity {
         sb.append("Runtime: ").append(new RuntimeStatus(p).isInstalled() ? "installed" : "not installed").append('\n');
         sb.append("Runtime state: ").append(((ShcApplication) getApplication()).runtime().describe()).append('\n');
         sb.append("Saves found: ").append(new SaveManager(this, p).listSaves().size()).append('\n');
+        for (File d : p.saveDirs()) sb.append("  save folder: ").append(d).append('\n');
 
         File crash = p.crashLog();
         sb.append("\nLast crash report:\n");

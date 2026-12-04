@@ -47,12 +47,9 @@ public final class AppPaths {
 
     public File importLog() { return new File(logsDir(), "last-import.txt"); }
 
-    /** Candidate save-game folders, most specific first. */
-    public File[] saveDirCandidates() {
-        return new File[] {
-                new File(prefixDir(), "drive_c/users/steamuser/Documents/Stronghold Crusader/Saves"),
-                new File(gameDir(), "saves"),
-        };
+    /** Existing save-game folders, most likely first (0.9.2: every Wine user, the private copy, the import). */
+    public java.util.List<File> saveDirs() {
+        return io.github.saefalasalynbtel198.shcport.core.SaveLocations.existing(prefixDir(), privateGameDir(), gameDir());
     }
 
     public File tmpDir() { return mkdirs(new File(internal, "tmp")); }
