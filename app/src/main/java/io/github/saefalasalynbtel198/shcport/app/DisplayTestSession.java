@@ -149,6 +149,11 @@ final class DisplayTestSession {
         log("SHC port " + BuildConfig.VERSION_NAME + " display test; " + Build.MANUFACTURER + " " + Build.MODEL
                 + ", Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
         log("runtime: " + readText(rt.versionFile()));
+        // 0.9.2: per-session logs used to pile up forever; the newest of each kind are kept
+        List<String> pruned = io.github.saefalasalynbtel198.shcport.core.SessionLogs.prune(paths.logsDir(),
+                io.github.saefalasalynbtel198.shcport.core.SessionLogs.KEEP);
+        if (!pruned.isEmpty()) log("old session logs removed (newest " + io.github.saefalasalynbtel198.shcport.core.SessionLogs.KEEP
+                + " of each kind kept): " + pruned.size());
         prefix = paths.prefixDir();
         stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
         DisplayStartOrder.Stage failed = DisplayStartOrder.run(new DisplayStartOrder.Stages() {
