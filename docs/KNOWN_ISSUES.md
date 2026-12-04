@@ -1,5 +1,13 @@
 # Known issues and limitations
 
+## 0.9.2 (release candidate, not yet verified on the phone)
+
+* Updating needs an uninstall (new debug key per CI build); uninstalling deletes the imported game, runtime, Wine
+  prefix with saves, settings and cache. Export saves first (works from 0.9.2 on; in 0.9.0/0.9.1 it finds no saves).
+* Import saves refuses until the game has saved once (the save folder of this game version is then known).
+* Occasional minor audio stutter: Android reports no underruns; most likely Wine's mixer during the game's own
+  stalls (unverified).
+
 ## Performance experiments (0.9.1, not yet verified on the phone)
 
 * Performance hint: Android may refuse hint sessions for Wine's threads (they run in the app's child processes);

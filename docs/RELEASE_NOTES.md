@@ -1,5 +1,20 @@
 # Release notes
 
+## 0.9.2 — Audit fixes on the 0.9.1 baseline (release candidate, branch audit/0.9.1-full-audit)
+
+* **Saves:** Export/Import saves now find the saves the game really writes (Wine's user folder `wine`, the private
+  copy, the import; any letter case). Before, Export found none of them. Import goes into the folder the game uses.
+* **Private copy:** a save the game changed is never overwritten by the imported folder's version.
+* **Translation cache experiment:** cache files cut short are removed before a launch (Box64 would crash on them).
+* **Keyboard:** keys held on a hardware keyboard are released when the game screen pauses.
+* **Runtime screen:** install/remove, self-test and Wine tests are disabled while the game runs.
+* **Logs:** only the newest 10 per-session logs of each kind are kept.
+* Unchanged: runtime r6 (payload SHA-256 `da15d44c…` as pinned), touch mapping, display, sound, overlay, experiments
+  (all off by default), game launch configuration.
+* APK `SHC-Port-0.9.2.apk`, 187,939,193 bytes, SHA-256 `d8c92d284dbf6018470d88b17c32a0825c1321a87721762be7b36bcd41dce9e2`
+  (run 47267784380: 229 unit tests, lint, qemu 72/72, emulator PASS). New debug key: needs an uninstall (see report).
+* Full report: docs/AUDIT_0.9.2.md. Not yet tested on the phone.
+
 ## 0.9.1 — Performance diagnostics and two opt-in experiments (test build, branch feature/perf-tuning)
 
 * **No change by default.** All experiments off = the same game configuration as 0.9.0. No performance gain is

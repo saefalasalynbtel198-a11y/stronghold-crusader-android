@@ -235,6 +235,10 @@ Last updated: 2026-11-20 (BUILD 2 device report 2: glibc patched for Android sec
    0.9.1 (branch feature/perf-tuning from 9a09a40): hitch log and extra benchmark columns; opt-in performance hint
    (PerformanceHintManager) and Box64 translation cache (DynaCache, limit + Clear); one experiment at a time.
    CI run 47250849872 green: build, lint, 220 unit tests, qemu 72/72 (cache written by run 1, loaded by run 2), emulator; APK 187,939,189 bytes, SHA-256 3981ffad…9b5b.
+   Owner: 0.9.1 = official stable baseline (96a793a). Full audit on branch audit/0.9.1-full-audit → 0.9.2: six
+   isolated fixes (save export/import locations, saves kept in the private copy, translation cache completeness check,
+   held keys released on pause, runtime screen guarded while playing, session log pruning). docs/AUDIT_0.9.2.md.
+   CI run 47267784380 green: build, lint, 229 unit tests, qemu 72/72, emulator; APK 187,939,193 bytes, SHA-256 d8c92d28…e9e2.
 1. Owner: install app 0.3.5-dev.1 (keep runtime r6), Runtime → Display test → Start, check the screen, pause/resume,
    let it run a few minutes, Stop, Copy report; send the report and a phone screenshot.
 2. Agent: analyse the device report; step 3.3 (touch input) only after step 3.2 passes on the device.
