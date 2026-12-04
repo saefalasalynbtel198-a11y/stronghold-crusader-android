@@ -1,5 +1,16 @@
 # Known issues and limitations
 
+## Performance audit (0.9.0, not yet verified on the phone)
+
+* No optimisation is verified on the phone; all experiments are off by default and the defaults equal 0.8.0.
+* "Shown on phone" can exceed Game FPS: the app reads the Xvfb framebuffer without synchronisation, so a frame read
+  while Xvfb is writing it is counted (and drawn) as an extra, partly torn picture. Not changed in 0.9.0.
+* "Use all CPU cores" may make the game unstable if it relies on running on one core (the reason `singlecpu=true`
+  was chosen); CALLRET may crash code that changes return addresses; BIGBLOCK 3 may add translation pauses. Turn
+  the switch off again (Settings → Performance → All experiments off) if anything goes wrong.
+* 1 % low over a short window (under a minute) rests on very few frames; use the benchmark log's per-minute lines.
+* CPU cluster clocks are N/A where the device hides cpufreq.
+
 ## Built-in runtime (0.8.0, not yet verified on the phone)
 
 * Each CI build has a new debug key: uninstall the previous SHC Port first (export saves first); this deletes the

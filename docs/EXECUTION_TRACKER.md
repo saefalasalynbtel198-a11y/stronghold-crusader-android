@@ -224,6 +224,12 @@ Last updated: 2026-11-20 (BUILD 2 device report 2: glibc patched for Android sec
    CI: qemu suite on the built-in path (all 4774 files match), emulator first-launch lifecycle. Device test pending.
    0.8.0 CI: run 47170422306 green (qemu re-run twice for unrelated intermittent steps). APK 187,922,805 bytes,
    SHA-256 0521a23d…3501. Emulator: prepared in ~9.6 s, reused, recovered, repaired, user data unchanged.
+   0.9.0 (branch feature/perf-audit, from 8199cbd): performance audit. Overlay diagnostics (frame-time p95/p99/max,
+   hitches, threads and cores, game affinity, cluster clocks, Xvfb writes, upload time, overlay cost), benchmark
+   log, opt-in experiments (all cores, CALLRET, BIGBLOCK 3, no limiter); defaults identical to 0.8.0.
+   CI run 47229197618: 204 unit tests, APK 187,922,809 bytes, SHA-256 71d6358f…2851, emulator PASS; qemu: every
+   experiment PASS, singlecpu=true pins 2 game threads to CPU 0, all-cores removes it; 640x480 baseline case hung
+   once (intermittent, re-run). Next: owner benchmarks per docs/PERFORMANCE_AUDIT.md section 6.
 1. Owner: install app 0.3.5-dev.1 (keep runtime r6), Runtime → Display test → Start, check the screen, pause/resume,
    let it run a few minutes, Stop, Copy report; send the report and a phone screenshot.
 2. Agent: analyse the device report; step 3.3 (touch input) only after step 3.2 passes on the device.

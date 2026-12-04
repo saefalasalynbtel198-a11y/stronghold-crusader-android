@@ -1,5 +1,26 @@
 # Release notes
 
+## 0.9.0 — Performance audit: diagnostics and opt-in experiments (test build, branch feature/perf-audit)
+
+* **No performance change by default.** With all experiments off, the game launches exactly as in 0.8.0 (same
+  ddraw.ini values, same environment). Nothing here is a measured improvement on the phone yet.
+* Detailed overlay: frame time mean/p95/p99/max; average, median and minimum FPS with sample length; hitches over
+  50 ms and over 100 ms; busiest threads (CPU %, core); the game's allowed CPUs ("PINNED TO ONE CORE" warning);
+  CPU cluster clocks; Xvfb storage writes, major faults, Dirty/Writeback; picture upload time; the overlay's own CPU
+  cost; active experiments. Compact mode warns "Game on 1 core".
+* Settings → Performance experiments (each off by default, one change each): Use all CPU cores (cnc-ddraw
+  `singlecpu=false`), Box64 CALLRET, Box64 BIGBLOCK 3, No frame limiter (diagnostic). "All experiments off" resets.
+* Benchmark log (off by default): one CSV line per minute to the app's `logs/benchmark.csv`; Report → Copy adds the
+  last 30 lines.
+* Finding (CI, qemu arm64): with the current `singlecpu=true`, game threads are allowed only CPU 0; with "Use all
+  CPU cores" they may use every core. The likely main limit on the phone; to be measured there.
+* Unchanged: runtime r6 (Box64, Wine, glibc, cnc-ddraw binaries), display/sound/touch paths, game files, defaults.
+* Tests: 204 unit tests; qemu step 4d runs each experiment (picture, shape, touch mapping) and reports the game
+  threads' allowed CPUs; emulator lifecycle as 0.8.0. docs/PERFORMANCE_AUDIT.md (benchmark protocol included).
+* APK `SHC-Port-0.9.0.apk`, 187,922,809 bytes, SHA-256
+  `71d6358f57b23077397e8ce54828c48ae0f2510f0a7ab6018998a4e8b1622851` (run 47229197618). New debug key per CI build:
+  uninstall the previous SHC Port first (export saves first; the game must be imported again).
+
 ## 0.8.0 — Runtime r6 built into the APK (test build, branch feature/embedded-runtime-r6)
 
 * One APK: the exact verified runtime r6 package (SHA-256 `da15d44c…dc56a`, from run 44911670217) is inside the APK,
