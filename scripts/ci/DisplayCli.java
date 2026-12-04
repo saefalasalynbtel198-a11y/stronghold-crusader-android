@@ -697,6 +697,11 @@ public final class DisplayCli {
         boolean cache = px.isOn(io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.DYNACACHE);
         File cacheFolder = new File(work, io.github.saefalasalynbtel198.shcport.core.TranslationCache.FOLDER_NAME);
         String cacheDir = cacheFolder.getPath();
+        if (cache && !runLabel.isEmpty()) {
+            List<String> removed = io.github.saefalasalynbtel198.shcport.core.DynaCacheFiles.removeIncomplete(cacheFolder);
+            System.out.println("[" + tag + "] check the app's cache check keeps every file the first run wrote: " + (removed.isEmpty() ? "PASS" : "FAIL " + removed));
+            if (!removed.isEmpty()) return 1;
+        }
         if (cache && runLabel.isEmpty()) {
             cacheFolder.mkdirs();
             System.out.println("[" + tag + "] translation cache: first run, folder emptied (" + io.github.saefalasalynbtel198.shcport.core.TranslationCache.clear(cacheFolder) + " file(s))");
@@ -969,12 +974,47 @@ public final class DisplayCli {
         if (!second) {
             boolean ok = files > 0;
             System.out.println("[" + tag + "] check Box64 wrote its translation cache into the private folder: " + (ok ? "PASS " : "FAIL ") + after);
-            return ok ? 0 : 1;
+            return (ok ? 0 : 1) + cacheFileCheck(tag, dir);
         }
         for (int i = 0; i < Math.min(10, loaded.size()); i++) System.out.println("  | " + loaded.get(i));
         boolean ok = !loaded.isEmpty();
         System.out.println("[" + tag + "] check second run loaded the cache written by the first run: " + (ok ? "PASS (" + loaded.size() + " file(s) loaded)" : "FAIL"));
         return ok ? 0 : 1;
+    }
+
+    /**
+     * 0.9.2: the app's completeness check (DynaCacheFiles) against the files Box64 really wrote: every file's length
+     * must be exactly what its header describes; a copy cut short must be detected and removed, a complete one kept.
+     */
+    private static int cacheFileCheck(String tag, File dir) throws Exception {
+        File[] fs = dir.listFiles((d, n) -> n.endsWith(io.github.saefalasalynbtel198.shcport.core.DynaCacheFiles.SUFFIX));
+        int bad = 0;
+        File largest = null;
+        StringBuilder sb = new StringBuilder();
+        for (File f : fs == null ? new File[0] : fs) {
+            long want = io.github.saefalasalynbtel198.shcport.core.DynaCacheFiles.expectedLength(f);
+            boolean exact = want == f.length();
+            if (!exact) bad++;
+            sb.append(f.getName()).append(' ').append(f.length()).append(exact ? " = header" : " != header " + want).append("; ");
+            if (largest == null || f.length() > largest.length()) largest = f;
+        }
+        System.out.println("[" + tag + "] info: cache files vs their headers: " + sb);
+        boolean exactOk = fs != null && fs.length > 0 && bad == 0;
+        System.out.println("[" + tag + "] check every cache file Box64 wrote has exactly the length its header describes: " + (exactOk ? "PASS" : "FAIL"));
+        boolean cutOk = false;
+        if (largest != null) {
+            File tdir = new File(dir.getParentFile(), "cut-test/" + io.github.saefalasalynbtel198.shcport.core.TranslationCache.FOLDER_NAME);
+            tdir.mkdirs();
+            File whole = new File(tdir, "whole-" + largest.getName()), cut = new File(tdir, "cut-" + largest.getName());
+            java.nio.file.Files.copy(largest.toPath(), whole.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            java.nio.file.Files.copy(largest.toPath(), cut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            try (RandomAccessFile raf = new RandomAccessFile(cut, "rw")) { raf.setLength(largest.length() - 4096); }
+            List<String> removed = io.github.saefalasalynbtel198.shcport.core.DynaCacheFiles.removeIncomplete(tdir);
+            cutOk = removed.size() == 1 && !cut.exists() && whole.exists();
+            System.out.println("[" + tag + "] check a cache file cut short by 4096 bytes is removed, the complete copy kept: "
+                    + (cutOk ? "PASS " + removed : "FAIL " + removed));
+        }
+        return (exactOk ? 0 : 1) + (cutOk ? 0 : 1);
     }
 
     /** PIDs of processes running the needle (not this tool, not Wine's helper programs). */

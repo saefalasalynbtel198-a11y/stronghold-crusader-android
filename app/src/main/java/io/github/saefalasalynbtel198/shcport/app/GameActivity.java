@@ -207,8 +207,11 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
             //noinspection ResultOfMethodCallIgnored
             cache.mkdirs();
             int limit = ps.cacheLimitMb();
+            // 0.9.2: incomplete cache files (cut short while being written) would crash Box64 when it loads them
+            java.util.List<String> bad = io.github.saefalasalynbtel198.shcport.core.DynaCacheFiles.removeIncomplete(cache);
+            for (String b : bad) s.log("translation cache: removed incomplete file " + b);
             String trim = io.github.saefalasalynbtel198.shcport.core.TranslationCache.enforceLimit(cache, limit * 1048576L);
-            s.translationCacheStatus = "on, limit " + limit + " MB; at start " + trim;
+            s.translationCacheStatus = "on, limit " + limit + " MB; at start " + (bad.isEmpty() ? "" : bad.size() + " incomplete file(s) removed, ") + trim;
             s.log("translation cache: " + s.translationCacheStatus + ", folder " + cache);
         }
         if (px.isOn(io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.PERF_HINT)) {
