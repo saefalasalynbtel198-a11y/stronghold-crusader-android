@@ -3,8 +3,8 @@ plugins {
 }
 
 // Version is defined once here; CI and release workflows read it via `gradle -q printVersion`.
-def appVersionName = '0.9.1'
-def appVersionCode = 26
+def appVersionName = '0.9.2'
+def appVersionCode = 27
 
 // The runtime built into the APK (0.8.0): pinned in app/embedded-runtime.properties; CI embeds exactly that package.
 def embeddedRuntime = new Properties()
