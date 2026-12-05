@@ -192,6 +192,14 @@ public final class FrameTimeline {
             double worst = sum / (double) k;
             s.low1Fps = worst > 0 ? 1000.0 / worst : -1;
             s.intervals = iv.length;
+            // 0.9.3: 0.1 % low, the same over the slowest 0.1 %, only with at least 1000 intervals (at least 1 frame)
+            if (iv.length >= 1000) {
+                int k1 = iv.length / 1000;
+                long sum1 = 0;
+                for (int i = iv.length - k1; i < iv.length; i++) sum1 += iv[i];
+                double worst1 = sum1 / (double) k1;
+                s.low01Fps = worst1 > 0 ? 1000.0 / worst1 : -1;
+            }
         }
         return s;
     }
@@ -209,6 +217,8 @@ public final class FrameTimeline {
         public int seconds;
         /** 1 % low over the window, from frame intervals. */
         public double low1Fps = -1;
+        /** 0.9.3: 0.1 % low (needs 1000 intervals), -1 otherwise. */
+        public double low01Fps = -1;
         public int intervals;
         public int[] history = new int[0];
         /** 0.9.0: frames in the window, mean/longest/95th/99th-percentile interval, intervals over 50 and 100 ms. */

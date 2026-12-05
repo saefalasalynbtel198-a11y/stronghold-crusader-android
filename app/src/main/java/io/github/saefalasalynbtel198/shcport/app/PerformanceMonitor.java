@@ -62,6 +62,14 @@ final class PerformanceMonitor {
     private volatile int framesTid = -1;
     // 0.9.1: states of the optional experiments (shown and logged; null = not running), hitch log
     volatile java.util.function.Supplier<String> hintStatus, cacheStatus;
+    /**
+     * 0.9.3: overlay in detailed mode. In compact mode (and no benchmark log) the detailed-only readings are skipped:
+     * per-thread CPU every 5 s instead of every second (for the "Game on 1 core" warning), no Xvfb storage counters,
+     * clock speeds or scheduling groups. The compact values (FPS, CPU, RAM, sound, device) are measured as before.
+     */
+    volatile boolean detailed = true;
+    private long lastThreadSampleMs;
+    private Map<Integer, String[]> taskLists = new HashMap<>();   // thread ids per game process, refreshed every 5 s
     private final File hitchFile;         // null = off (written with the benchmark log)
 
     PerformanceMonitor(Context context, DisplayTestSession session, FramebufferRenderer.Stats renderStats, AudioBridge audio,
@@ -173,6 +181,9 @@ final class PerformanceMonitor {
     private long[] maxFreq;
     private int samples;
     private String gameSched;
+    private List<String> lastTop;
+    private String lastAffinity;
+    private boolean lastPinned;
     private long hitchSeen = -1;
 
     private void sampleLoop() {
@@ -220,6 +231,12 @@ final class PerformanceMonitor {
             gamePids = gp.game;
             found.add(android.os.Process.myPid());
             pids = found;
+            Map<Integer, String[]> tl = new HashMap<>();
+            for (int pid : gamePids) {
+                String[] tids = new File("/proc/" + pid + "/task").list();
+                if (tids != null) tl.put(pid, tids);
+            }
+            taskLists = tl;
         }
         long elapsed = lastCpuMs == 0 ? 0 : now - lastCpuMs;
         lastCpuMs = now;
@@ -234,6 +251,9 @@ final class PerformanceMonitor {
             if (before != null && t >= before) {
                 delta += t - before;
                 any = true;
+                if (pid == android.os.Process.myPid() && elapsed > 0) {
+                    p.appCpuPercent = (t - before) * 100.0 / ProcInfo.CLOCK_TICKS / (elapsed / 1000.0);
+                }
             }
             long r = ResourceMath.rssKiBFromStatm(read("/proc/" + pid + "/statm"), PAGE);
             if (r > 0) rss += r;
@@ -274,15 +294,30 @@ final class PerformanceMonitor {
             p.audioUnderruns = a[2];
         }
         // device, every 5 s
+        boolean full = detailed || benchmarkFile != null;
         boolean slow = now - lastDeviceMs >= 5000 || lastDeviceMs == 0;
         if (slow) {
             lastDeviceMs = now;
             readDevice();
-            readFreqAndMeminfo();
-            readGameSched();
+            if (full) {
+                readFreqAndMeminfo();
+                readGameSched();
+            }
         }
-        sampleThreads(p, elapsed);
-        sampleXvfb(p, elapsed);
+        if (full || now - lastThreadSampleMs >= 5000 || lastThreadSampleMs == 0) {
+            long te = lastThreadSampleMs == 0 ? 0 : now - lastThreadSampleMs;
+            lastThreadSampleMs = now;
+            sampleThreads(p, te);
+            lastTop = p.topThreads;
+            lastAffinity = p.gameAffinity;
+            lastPinned = p.pinnedOneCore;
+        } else {
+            p.topThreads = lastTop;                  // compact mode: the reading of the last 5 s
+            p.gameAffinity = lastAffinity;
+            p.pinnedOneCore = lastPinned;
+        }
+        if (full) sampleXvfb(p, elapsed);
+        else lastXvfbWrite = lastXvfbFaults = -1;   // rates start fresh when detailed mode returns
         p.coreFreqs = coreFreqs;
         p.dirtyKiB = dirtyKiB;
         p.writebackKiB = writebackKiB;
@@ -353,8 +388,9 @@ final class PerformanceMonitor {
     private void sampleThreads(PerfSnapshot p, long elapsed) {
         Map<String, Long> seen = new HashMap<>();
         List<Object[]> rows = new ArrayList<>();
+        Map<Integer, String[]> tl = taskLists;
         for (int pid : gamePids) {
-            String[] tids = new File("/proc/" + pid + "/task").list();
+            String[] tids = tl.get(pid);
             if (tids == null) continue;
             for (String tid : tids) {
                 ResourceMath.ThreadStat t = ResourceMath.threadFromStat(read("/proc/" + pid + "/task/" + tid + "/stat"));
@@ -458,7 +494,7 @@ final class PerformanceMonitor {
     static final String BENCH_HEADER = "time,app,experiments,x_screen,scaling,minutes_since_start,seconds,avg_fps,median_fps,min_fps,"
             + "low1_fps,mean_ms,p95_ms,p99_ms,max_ms,hitches_50ms,hitches_100ms,shown_per_s,cpu_pct_all_cores,top_thread,"
             + "top_thread_pct,top_thread_cpu,game_cpus_allowed,ram_mb,battery_temp_c,thermal,audio,underruns,overlay_ms_per_s,"
-            + "core_mhz,threads,game_sched,perf_hint,translation_cache";
+            + "core_mhz,threads,game_sched,perf_hint,translation_cache,app_cpu_pct_of_core,low01_fps";
     static final String HITCH_HEADER = "time,app,experiments,minutes_since_start,hitch_ms,game_fps_now,threads,core_mhz,"
             + "xvfb_faults_per_s,audio_underruns,thermal,perf_hint";
 
@@ -482,7 +518,7 @@ final class PerformanceMonitor {
                 p.ramKiB < 0 ? "" : String.valueOf(p.ramKiB / 1024), Double.isNaN(p.batteryTempC) ? "" : d1(p.batteryTempC),
                 String.valueOf(p.thermal), String.valueOf(p.audio).replace(",", ";"), String.valueOf(p.audioUnderruns), d1(p.overlayCostMs),
                 csv(p.coreFreqs), p.topThreads == null ? "" : csv(String.join("; ", p.topThreads)), csv(p.gameSched),
-                csv(p.perfHint), csv(p.translationCache));
+                csv(p.perfHint), csv(p.translationCache), d1(p.appCpuPercent), p.frames == null ? "" : d1(p.frames.low01Fps));
         if (append(benchmarkFile, BENCH_HEADER, line)) benchmarkLines++;
     }
 

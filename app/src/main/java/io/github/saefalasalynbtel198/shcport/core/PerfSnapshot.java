@@ -20,6 +20,7 @@ public final class PerfSnapshot {
     public float refreshHz = -1;             // the phone's display refresh rate
     // CPU and memory
     public double cpuPercent = -1;           // game + app processes, % of all cores
+    public double appCpuPercent = -1;        // 0.9.3: this app's own process alone, % of one core
     public int cores = -1;
     public int processes = -1;               // Wine/Box64 processes
     public double totalCpuPercent = -1;      // whole device, if Android allows reading it
@@ -85,10 +86,12 @@ public final class PerfSnapshot {
                 + (f != null && f.seconds > 0 ? "  (" + f.seconds + " s, " + f.frames + " frames)" : ""));
         if (f != null && f.frames >= 2) l.add("Hitches     " + f.spikes50 + " over 50 ms, " + f.spikes100 + " over 100 ms (last 60 s)");
         l.add("1% low      " + (f == null || f.low1Fps < 0 ? "N/A" + (f != null && f.totalFrames > 0 ? " (needs 100 frames)" : "") : num1(f.low1Fps))
-);
+                + (f != null && f.low01Fps >= 0 ? "  0.1% low " + num1(f.low01Fps) : "")
+                + (f != null && f.intervals > 0 ? "  (" + f.intervals + " intervals)" : ""));
         l.add("Shown       " + (shownPerSecond < 0 ? "N/A" : shownPerSecond + " new images/s") + "  screen " + hz(refreshHz));
         l.add("CPU         " + pct(cpuPercent) + (cores > 0 ? " of " + cores + " cores" : "") + " (game+app"
-                + (processes >= 0 ? ", " + processes + " Wine proc" : "") + ")  total " + pct(totalCpuPercent));
+                + (processes >= 0 ? ", " + processes + " Wine proc" : "") + ")  total " + pct(totalCpuPercent)
+                + (appCpuPercent >= 0 ? String.format(Locale.ROOT, "  app %.0f%% of 1 core", appCpuPercent) : ""));
         if (topThreads != null && !topThreads.isEmpty()) l.add("Threads     " + String.join("  ", topThreads));
         if (gameAffinity != null) l.add("Game CPUs   allowed " + gameAffinity + (pinnedOneCore ? "  (PINNED TO ONE CORE)" : ""));
         if (coreFreqs != null) l.add("Core MHz    " + coreFreqs);

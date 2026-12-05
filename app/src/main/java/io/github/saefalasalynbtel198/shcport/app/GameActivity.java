@@ -488,6 +488,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
                 return f != null ? "tear-free: " + f.status() : s.perfHintStatus == null ? null : "hint: " + s.perfHintStatus;
             };
             m.cacheStatus = () -> s.translationCacheStatus;
+            m.detailed = perfSettings.detailed;
             perfMonitor = m;
             perfSession = s;
             perfView.show(new io.github.saefalasalynbtel198.shcport.core.PerfSnapshot());
@@ -497,6 +498,8 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         } else if (!want && perfMonitor != null) {
             stopPerf();
         }
+        PerformanceMonitor pm = perfMonitor;
+        if (pm != null) pm.detailed = perfSettings.detailed;   // 0.9.3: compact mode skips detailed-only readings
     }
 
     private void stopPerf() {

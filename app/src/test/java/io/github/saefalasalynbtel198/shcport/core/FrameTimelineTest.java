@@ -183,4 +183,21 @@ public class FrameTimelineTest {
         assertEquals(FrameTimeline.HITCH_CAPACITY, h.size());
         assertEquals(ms, h.get(h.size() - 1)[0]);
     }
+
+    /** 0.9.3: 0.1 % low only with at least 1000 intervals; the mean of the slowest 0.1 %. */
+    @Test
+    public void lowPointOnePercent() {
+        FrameTimeline t = new FrameTimeline(100, 100);
+        long ms = 0;
+        for (int i = 0; i < 1500; i++) {
+            ms += (i == 700) ? 100 : 16;                 // one 100 ms frame among 1499 intervals
+            t.onDamage(ms, 100, 100);
+        }
+        FrameTimeline.Stats st = t.stats(ms);
+        assertTrue(st.intervals >= 1000);
+        assertEquals(10.0, st.low01Fps, 0.01);           // slowest 0.1 % = 1 interval of 100 ms
+        FrameTimeline few = new FrameTimeline(100, 100);
+        for (int i = 1; i <= 500; i++) few.onDamage(i * 16L, 100, 100);
+        assertEquals(-1, few.stats(8000).low01Fps, 0);
+    }
 }
