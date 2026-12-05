@@ -1,5 +1,23 @@
 # Release notes
 
+## 0.9.3 — Tear-free presentation experiment, lighter overlay (release candidate, branch perf/0.9.3-engineering)
+
+* **New experiment, off by default:** Settings → Performance experiments → *Tear-free presentation*. The app copies
+  each finished game frame right after the X server reports it and draws only whole frames. CI (qemu): the current
+  drawing showed a torn picture in 9.0 % of reads, the experiment in 0 % (495 of 495 frames whole). Not yet measured
+  on the phone.
+* **Overlay:** compact mode skips the detailed-only readings (less overhead); detailed mode shows the app's own CPU
+  and the 0.1 % low (after 1000 frame intervals); both are in the benchmark log; the experiment line is labelled
+  "Experiment".
+* Unchanged: runtime r6, game launch settings, touch, sound, display settings, all defaults. With every experiment
+  off, 0.9.3 runs the game exactly like 0.9.2 except the lighter compact overlay.
+* APK `SHC-Port-0.9.3.apk`, 187,955,573 bytes, SHA-256 `0963ae8e8981c5ae1a669a5671005d6e34c7c19242f8222fd999afae78848332`
+  (run 47453294466: 235 unit tests, lint, qemu 74/74, emulator PASS). Needs an uninstall: export saves first.
+* Phone checks: (1) all experiments off: game, touch, sound, Stretch to Full Screen, overlay compact and detailed;
+  (2) only *Tear-free presentation* on: the overlay's Experiment line says "on", play 5 minutes, look for tearing
+  while scrolling, compare FPS/hitches with (1); (3) Export saves after saving once.
+* Report: docs/ULTIMATE_FINAL_ENGINEERING_AUDIT.md.
+
 ## 0.9.2 — Audit fixes on the 0.9.1 baseline (release candidate, branch audit/0.9.1-full-audit)
 
 * **Saves:** Export/Import saves now find the saves the game really writes (Wine's user folder `wine`, the private

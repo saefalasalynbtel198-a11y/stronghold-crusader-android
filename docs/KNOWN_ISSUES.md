@@ -1,5 +1,12 @@
 # Known issues and limitations
 
+## 0.9.3 (release candidate, not yet verified on the phone)
+
+* Tear-free presentation is an experiment: verified in CI (qemu), not yet on the phone; it adds 9 MB of frame
+  copies while on and up to ~3 ms between a frame and its copy. If anything looks wrong, turn it off (All
+  experiments off): drawing is then exactly as before.
+* With the experiment off, occasional tearing remains (the renderer reads Xvfb's picture at screen refresh).
+
 ## 0.9.2 (release candidate, not yet verified on the phone)
 
 * Updating needs an uninstall (new debug key per CI build); uninstalling deletes the imported game, runtime, Wine

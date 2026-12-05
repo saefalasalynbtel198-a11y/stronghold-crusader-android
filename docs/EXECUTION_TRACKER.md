@@ -239,6 +239,10 @@ Last updated: 2026-11-20 (BUILD 2 device report 2: glibc patched for Android sec
    isolated fixes (save export/import locations, saves kept in the private copy, translation cache completeness check,
    held keys released on pause, runtime screen guarded while playing, session log pruning). docs/AUDIT_0.9.2.md.
    CI run 47267784380 green: build, lint, 229 unit tests, qemu 72/72, emulator; APK 187,939,193 bytes, SHA-256 d8c92d28…e9e2.
+   0.9.3 (branch perf/0.9.3-engineering from a26c753): tear-free presentation experiment (copy after X DAMAGE +
+   3 ms quiet, 3 buffers), CI tear measurement (current 9.0 % torn vs experiment 0 %), lighter compact overlay, app
+   CPU and 0.1 % low. CI run 47453294466 green (235 unit tests, lint, qemu 74/74, emulator); APK SHA-256 0963ae8e…8332.
+   docs/ULTIMATE_FINAL_ENGINEERING_AUDIT.md.
 1. Owner: install app 0.3.5-dev.1 (keep runtime r6), Runtime → Display test → Start, check the screen, pause/resume,
    let it run a few minutes, Stop, Copy report; send the report and a phone screenshot.
 2. Agent: analyse the device report; step 3.3 (touch input) only after step 3.2 passes on the device.
