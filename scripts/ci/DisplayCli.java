@@ -5,6 +5,7 @@ import io.github.saefalasalynbtel198.shcport.core.XwdFramebuffer;
 
 import java.io.File;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.util.ArrayList;
@@ -56,6 +57,9 @@ public final class DisplayCli {
             case "fps":            // fps <display> <bridge.py> <seconds> <framebuffer file of the counter program | ->
                 System.exit(fps(Integer.parseInt(a[1]), a[2], Integer.parseInt(a[3]), a[4]));
                 break;
+            case "tearcheck":      // tearcheck <display> <bridge.py> <seconds> <framebuffer file of the counter program> (0.9.3)
+                System.exit(tearcheck(Integer.parseInt(a[1]), a[2], Integer.parseInt(a[3]), a[4]));
+                return;
             case "resolution":     // resolution <runtime> <prefix> <tmp> <work> <bridge.py> <ddraw-input-test.exe> <display> <screen WxH> <game WxH> <precheck|no-precheck> [preserve|stretch|fill]
                 System.exit(resolution(a));
                 break;
@@ -1105,6 +1109,90 @@ public final class DisplayCli {
         System.out.println("check overlay game FPS matches the program's own frame counter (+/-5 %): " + (ok ? "PASS" : "FAIL")
                 + "; reader thread ended " + !t.isAlive());
         return ok && !t.isAlive() ? 0 : 1;
+    }
+
+    /**
+     * 0.9.3 tear measurement on the live counter program: two readers of the same framebuffer at the same time.
+     * A = the app's current way (every 16.7 ms, copy the frame when the 128x96 sample grid changed);
+     * B = the tear-free presentation experiment (FrameSyncCapture: copy after the X server reported the frame and
+     * 3 ms of quiet). Each copy is judged by TearDetector (square rows and counter from the same frame).
+     */
+    private static int tearcheck(int display, String bridge, int seconds, String fbPath) throws Exception {
+        MappedByteBuffer mm;
+        try (RandomAccessFile raf = new RandomAccessFile(new File(fbPath), "r"); FileChannel ch = raf.getChannel()) {
+            mm = ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size());
+        }
+        XwdFramebuffer fb = XwdFramebuffer.parse(mm);
+        int bytes = (int) (fb.pixelOffset + fb.imageBytes());
+        Process br = new ProcessBuilder("python3", "-I", bridge, String.valueOf(display)).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        io.github.saefalasalynbtel198.shcport.core.X11FrameMonitor m = io.github.saefalasalynbtel198.shcport.core.X11FrameMonitor
+                .connect(br.getInputStream(), br.getOutputStream());
+        io.github.saefalasalynbtel198.shcport.core.FrameCapture cap = new io.github.saefalasalynbtel198.shcport.core.FrameCapture(bytes);
+        io.github.saefalasalynbtel198.shcport.core.FrameSyncCapture sync = new io.github.saefalasalynbtel198.shcport.core.FrameSyncCapture(cap, mm);
+        m.damageListener = () -> sync.onDamage(System.nanoTime());
+        m.frameListener = ms -> sync.onFrame(System.nanoTime());
+        Thread mt = new Thread(m, "tear-monitor"), st = new Thread(sync, "tear-sync");
+        mt.start();
+        st.start();
+        long[] a = new long[3], b = new long[3];         // whole, torn, unreadable
+        java.util.concurrent.atomic.AtomicBoolean run = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Thread ta = new Thread(() -> {                   // A: screen-refresh reads, as FramebufferRenderer does today
+            ByteBuffer copy = ByteBuffer.allocateDirect(bytes);
+            long last = Long.MIN_VALUE, next = System.nanoTime();
+            while (run.get()) {
+                long sig = io.github.saefalasalynbtel198.shcport.core.FrameProbe.signature(fb, mm, 128, 96);
+                if (sig != last) {
+                    last = sig;
+                    copy.clear();
+                    ByteBuffer src = mm.duplicate();
+                    src.position(0);
+                    src.limit(bytes);
+                    copy.put(src);
+                    a[io.github.saefalasalynbtel198.shcport.core.TearDetector.check(fb, copy).ordinal()]++;
+                }
+                next += 16_666_667L;
+                long w = next - System.nanoTime();
+                if (w > 0) try { Thread.sleep(w / 1_000_000L, (int) (w % 1_000_000L)); } catch (InterruptedException e) { return; }
+            }
+        }, "tear-a");
+        Thread tb = new Thread(() -> {                   // B: copies made by FrameSyncCapture
+            long seen = 0;
+            while (run.get()) {
+                if (cap.seq() != seen) {
+                    ByteBuffer c = cap.acquire();
+                    if (c != null) {
+                        seen = cap.acquiredSeq();
+                        b[io.github.saefalasalynbtel198.shcport.core.TearDetector.check(fb, c).ordinal()]++;
+                    }
+                    cap.release();
+                }
+                try { Thread.sleep(1); } catch (InterruptedException e) { return; }
+            }
+        }, "tear-b");
+        Thread.sleep(2000);                               // settle
+        long f1 = m.timeline().totalFrames();
+        ta.start();
+        tb.start();
+        Thread.sleep(seconds * 1000L);
+        run.set(false);
+        ta.join(5000);
+        tb.join(5000);
+        long frames = m.timeline().totalFrames() - f1;
+        sync.stop();
+        m.close();
+        br.destroy();
+        mt.join(5000);
+        st.join(5000);
+        System.out.println(String.format(java.util.Locale.ROOT, "tear: %d game frames in %d s (DAMAGE)", frames, seconds));
+        System.out.println(String.format(java.util.Locale.ROOT, "tear: A screen-refresh reads (current renderer): %d whole, %d torn, %d unreadable = %.1f %% torn",
+                a[0], a[1], a[2], 100.0 * a[1] / Math.max(1, a[0] + a[1])));
+        System.out.println(String.format(java.util.Locale.ROOT, "tear: B copies after DAMAGE + 3 ms quiet (experiment): %d whole, %d torn, %d unreadable = %.1f %% torn; %d copies, %d forced",
+                b[0], b[1], b[2], 100.0 * b[1] / Math.max(1, b[0] + b[1]), sync.copies, sync.forced));
+        boolean enough = b[0] + b[1] >= frames / 2 && frames > 0;
+        boolean whole = b[1] <= Math.max(1, (b[0] + b[1]) / 100);
+        System.out.println("check after-DAMAGE copies hold whole frames (torn <= 1 %) and keep up with the game (>= half of its frames): "
+                + (enough && whole ? "PASS" : "FAIL") + "; threads ended " + (!mt.isAlive() && !st.isAlive()));
+        return enough && whole ? 0 : 1;
     }
 
     private static long counter(String path) throws java.io.IOException {

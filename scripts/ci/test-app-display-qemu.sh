@@ -172,6 +172,12 @@ if [ "${PIPESTATUS[0]}" -eq 0 ] && grep -q "frame counter (+/-5 %): PASS" "$W/fp
 else result overlay-fps "FAIL"; fi
 grep "display-test:" "$W/display-test.log" | grep -v " input " | head -8
 
+echo "== 4f. 0.9.3 tearing: the renderer's screen-refresh reads vs copies after DAMAGE (tear-free presentation experiment)"
+timeout 600 java -cp "$W/classes" DisplayCli tearcheck $D "$repo/scripts/ci/x11-abstract-bridge.py" 20 "$fb/Xvfb_screen0" 2> >(grep -v "^Picked up" >&2) | tee "$W/tear.txt"
+if [ "${PIPESTATUS[0]}" -eq 0 ] && grep -q "keep up with the game (>= half of its frames): PASS" "$W/tear.txt"; then
+  result tear-free "PASS ($(grep '^tear: A' "$W/tear.txt" | sed 's/^tear: //'); $(grep '^tear: B' "$W/tear.txt" | sed 's/^tear: //'))"
+else result tear-free "FAIL ($(grep '^tear:' "$W/tear.txt" | tr '\n' ' '))"; fi
+
 echo "== 4a. input: the app's X11 client (XTEST) -> Xvfb -> Wine -> the Windows test program"
 cli input $D "$repo/scripts/ci/x11-abstract-bridge.py" | tee "$W/input.txt"; irc=${PIPESTATUS[0]}
 sleep 20   # Wine under qemu delivers the messages with some delay

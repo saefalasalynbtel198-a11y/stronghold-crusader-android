@@ -108,6 +108,9 @@ public final class X11FrameMonitor implements Closeable, Runnable {
 
     public FrameTimeline timeline() { return timeline; }
 
+    /** Called on this monitor's thread for every damage report, before the timeline sees it; null = none (0.9.3). */
+    public volatile Runnable damageListener;
+
     /** Called on this monitor's thread with the server time (ms) of each completed frame; null = none (0.9.1). */
     public volatile java.util.function.LongConsumer frameListener;
 
@@ -123,6 +126,8 @@ public final class X11FrameMonitor implements Closeable, Runnable {
                 if (code == damageEvent) {
                     events++;
                     lastEventNanos = System.nanoTime();
+                    Runnable d = damageListener;
+                    if (d != null) d.run();
                     if (timeline.onDamage(b.getInt(12) & 0xffffffffL, b.getShort(20) & 0xffff, b.getShort(22) & 0xffff)) {
                         java.util.function.LongConsumer l = frameListener;
                         if (l != null) l.accept(timeline.lastFrameMs());
