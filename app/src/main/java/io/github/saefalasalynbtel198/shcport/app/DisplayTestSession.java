@@ -360,6 +360,8 @@ final class DisplayTestSession {
     volatile io.github.saefalasalynbtel198.shcport.core.PerfExperiments experiments = new io.github.saefalasalynbtel198.shcport.core.PerfExperiments();
     /** 0.9.1: state lines of the optional experiments for the report (null = experiment off). */
     volatile String perfHintStatus, translationCacheStatus;
+    /** 0.9.3: state line of the tear-free presentation experiment for the report (null = off). */
+    volatile String frameSyncStatus;
     private Runnable onXvfbReadyLater;
 
     /**
@@ -844,6 +846,7 @@ final class DisplayTestSession {
                         .append(gp.xvfb > 0 && GameProcesses.schedSummary(gp.xvfb) != null ? "; Xvfb " + GameProcesses.schedSummary(gp.xvfb) : "").append('\n');
             }
             if (perfHintStatus != null) r.append("Performance hint: ").append(perfHintStatus).append('\n');
+            if (frameSyncStatus != null) r.append("Tear-free presentation: ").append(frameSyncStatus).append('\n');
             if (translationCacheStatus != null) r.append("Box64 translation cache: ").append(translationCacheStatus).append('\n');
         }
         r.append("Game executable: ").append(gameExe == null ? "-" : gameExe.name + " — " + gameExe.classification.support

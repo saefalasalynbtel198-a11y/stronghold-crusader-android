@@ -70,6 +70,9 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     private DisplayTestSession perfSession;
     private OverlaySettings perfSettings = OverlaySettings.DEFAULTS;
     private boolean perfHidden;
+    // Tear-free presentation experiment (0.9.3): only while the game screen is shown and the game runs
+    private FrameSyncController frameSync;
+    private DisplayTestSession frameSyncSession;
     // Performance hint experiment (0.9.1): only while the game screen is shown and the game runs
     private PerfHintController perfHint;
     private DisplayTestSession hintSession;
@@ -322,6 +325,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     private void restart() {
         stopPerf();
         stopHint("restart");
+        stopFrameSync("restart");
         renderer.setSource(null);
         attachedSource = false;
         overlay.setText("Stopping the previous session…");
@@ -343,6 +347,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
     private void exitGame() {
         stopPerf();
         stopHint("exit");
+        stopFrameSync("exit");
         renderer.setSource(null);
         view.requestRender();
         Toast.makeText(this, "Closing the game…", Toast.LENGTH_SHORT).show();
@@ -446,6 +451,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
             }
             updatePerf();
             updateHint();
+            updateFrameSync();
             ui.postDelayed(this, 1000);
         }
     };
@@ -477,7 +483,10 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
             PerformanceMonitor m = new PerformanceMonitor(this, s, renderer.stats, app.playAudio, a != null && a.enabled, hz, ui,
                     p -> { if (perfMonitor != null && !perfMonitor.isStopped()) perfView.show(p); }, s.experiments.key(),
                     new PerfSettingsStore(this).benchmark() ? PerfSettingsStore.benchmarkFile(app.paths()) : null);
-            m.hintStatus = () -> s.perfHintStatus;
+            m.hintStatus = () -> {
+                FrameSyncController f = frameSync;   // 0.9.3: the tear-free experiment's state shares this line
+                return f != null ? "tear-free: " + f.status() : s.perfHintStatus == null ? null : "hint: " + s.perfHintStatus;
+            };
             m.cacheStatus = () -> s.translationCacheStatus;
             perfMonitor = m;
             perfSession = s;
@@ -521,6 +530,35 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         } else if (!want && perfHint != null) {
             stopHint(resumed ? "game not running" : "game screen paused");
         }
+    }
+
+    /** Tear-free presentation experiment (0.9.3): same conditions as the performance hint. */
+    private void updateFrameSync() {
+        if (overlayTest) return;
+        DisplayTestSession s = app.playSession;
+        boolean want = resumed && s != null && s.state == DisplayTestSession.State.RUNNING && attachedSource && s.framebuffer() != null
+                && s.experiments.isOn(io.github.saefalasalynbtel198.shcport.core.PerfExperiments.X.FRAME_SYNC);
+        FrameSyncController f = frameSync;
+        if (want && (f == null || frameSyncSession != s)) {
+            stopFrameSync("restarted");
+            FrameSyncController c = new FrameSyncController(s, s.framebuffer());
+            frameSync = c;
+            frameSyncSession = s;
+            c.start();
+        } else if (!want && f != null) {
+            stopFrameSync(resumed ? "game not running" : "game screen paused");
+        }
+        FrameSyncController c = frameSync;
+        // read on every frame: null until the copy buffers exist and at once after a failure (normal drawing)
+        renderer.sync = c == null ? null : () -> c.capture;
+    }
+
+    private void stopFrameSync(String why) {
+        FrameSyncController f = frameSync;
+        frameSync = null;
+        frameSyncSession = null;
+        renderer.sync = null;                            // the renderer goes back to its usual reads at once
+        if (f != null) f.stop(why);
     }
 
     private void stopHint(String why) {
@@ -567,6 +605,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         perfView.apply(perfSettings);
         updatePerf();
         updateHint();
+        updateFrameSync();
         AudioBridge audio = app.playAudio;
         if (audio != null && !focusLost) audio.setPaused(false);
         Choreographer.getInstance().postFrameCallback(this);
@@ -577,6 +616,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         resumed = false;
         stopPerf();                              // nothing is measured while the game screen is not shown
         stopHint("game screen paused");          // no performance hint while the game is not on screen
+        stopFrameSync("game screen paused");
         Choreographer.getInstance().removeFrameCallback(this);
         surface.releaseAll();
         AudioBridge audio = app.playAudio;
@@ -593,6 +633,7 @@ public final class GameActivity extends Activity implements Choreographer.FrameC
         ui.removeCallbacks(tick);
         stopPerf();
         stopHint("game screen closed");
+        stopFrameSync("game screen closed");
         renderer.setSource(null);
         super.onDestroy();
     }

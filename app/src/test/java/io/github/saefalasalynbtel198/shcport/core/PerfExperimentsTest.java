@@ -65,6 +65,12 @@ public class PerfExperimentsTest {
         assertTrue(diff(baseEnv, env(h)).isEmpty());
         assertEquals("perf-hint", h.key());
 
+        // 0.9.3: tear-free presentation is app side only, like the performance hint
+        PerfExperiments fs = PerfExperiments.only(PerfExperiments.X.FRAME_SYNC);
+        assertEquals(base, fs.applyIni(new CncDdrawConfig()).toIni());
+        assertTrue(diff(baseEnv, env(fs)).isEmpty());
+        assertEquals("frame-sync", fs.key());
+
         PerfExperiments d = PerfExperiments.only(PerfExperiments.X.DYNACACHE);
         assertEquals(base, d.applyIni(new CncDdrawConfig()).toIni());
         assertEquals("{BOX64_DYNACACHE=1, BOX64_DYNACACHE_FOLDER=/data/cache/box64-cache}", diff(baseEnv, env(d)).toString());

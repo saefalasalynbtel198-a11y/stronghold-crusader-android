@@ -32,7 +32,14 @@ public final class PerfExperiments {
          * private storage and reused by later sessions; size limit and Clear in Settings.
          */
         DYNACACHE("dynacache", "Box64 translation cache (DynaCache)",
-                "BOX64_DYNACACHE=1 + BOX64_DYNACACHE_FOLDER in app storage (Box64 0.3.8, documented); size limit below");
+                "BOX64_DYNACACHE=1 + BOX64_DYNACACHE_FOLDER in app storage (Box64 0.3.8, documented); size limit below"),
+        /**
+         * 0.9.3: the app copies each finished game frame (X DAMAGE report + 3 ms quiet) and draws only whole frames,
+         * instead of reading Xvfb's framebuffer at screen refresh (which can catch half a picture: tearing). App side
+         * only: the game's configuration and environment are unchanged.
+         */
+        FRAME_SYNC("frame-sync", "Tear-free presentation (draw only finished frames)",
+                "copies each frame after the X server reports it finished (+3 ms quiet), 3 buffers; no game setting changes");
 
         public final String key, label, detail;
 

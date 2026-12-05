@@ -34,6 +34,11 @@ import io.github.saefalasalynbtel198.shcport.core.XwdFramebuffer;
  * <p>Memory safety: the mapping stays valid until unmapped by the GC even if Xvfb exits (it unlinks, never
  * truncates, its file) and every session uses a new file, so no read can fault. The X server keeps drawing while
  * a frame is uploaded, so a frame can occasionally mix two images (tearing); Xvfb offers no frame lock.
+ *
+ * <p>0.9.3, "tear-free presentation" experiment: when {@link #sync} is set (game only), new pictures come from
+ * copies taken right after the X server reported a finished frame (core FrameCapture); the sample-grid check of
+ * the mapping is skipped. The 250 ms refresh from the mapping stays, so the picture can never freeze, and with
+ * {@link #sync} null (experiment off, or its controller stopped) everything is exactly as before.
  */
 final class FramebufferRenderer implements GLSurfaceView.Renderer {
 
@@ -110,6 +115,9 @@ final class FramebufferRenderer implements GLSurfaceView.Renderer {
 
     /** Not the display test pattern (the game): detect changes over the whole frame, no pattern check. */
     volatile boolean wholeFrame;
+    /** Tear-free presentation experiment (0.9.3): whole-frame copies to draw, or null for the usual reads. */
+    volatile java.util.function.Supplier<io.github.saefalasalynbtel198.shcport.core.FrameCapture> sync;
+    private long lastSyncSeq;
     /** How the frame fits the view (Display Scaling Mode; the display tests keep PRESERVE). */
     volatile ScalingMode scaling = ScalingMode.PRESERVE;
 
@@ -143,6 +151,46 @@ final class FramebufferRenderer implements GLSurfaceView.Renderer {
             textureAllocated = true;
             lastSignature = Long.MIN_VALUE;
         }
+        java.util.function.Supplier<io.github.saefalasalynbtel198.shcport.core.FrameCapture> sp = sync;
+        io.github.saefalasalynbtel198.shcport.core.FrameCapture fc = sp == null ? null : sp.get();
+        if (wholeFrame && fc != null && fc.bytes == fb.pixelOffset + fb.imageBytes()) {
+            drawSynced(fc, now);
+        } else {
+            drawLive(now);
+        }
+        drawQuad(now);
+    }
+
+    /** 0.9.3 experiment: upload the newest whole-frame copy when there is one; the mapping every 250 ms otherwise. */
+    private void drawSynced(io.github.saefalasalynbtel198.shcport.core.FrameCapture fc, long now) {
+        if (fc.seq() != lastSyncSeq) {
+            ByteBuffer b = fc.acquire();
+            try {
+                if (b != null) {
+                    b.position(fb.pixelOffset);
+                    upload(b.slice(), now);
+                    lastSyncSeq = fc.acquiredSeq();
+                    newImages.add(now);
+                }
+            } finally {
+                fc.release();
+            }
+        } else if (now - lastUploadMs >= 250) {
+            upload(pixels, now);                  // a still picture: nothing is being written, no tearing
+        }
+    }
+
+    private void upload(ByteBuffer src, long now) {
+        long t0 = System.nanoTime();
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture);
+        GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, fb.strideWidth(), fb.height,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, src);
+        stats.uploadMicros = (System.nanoTime() - t0) / 1000;
+        lastUploadMs = now;
+        uploads.add(now);
+    }
+
+    private void drawLive(long now) {
         // Upload when the picture changed (test pattern: counter strip and moving band; any other program: a
         // 128x96 sample grid of the whole frame) or at least every 250 ms.
         long counter = wholeFrame ? -1 : DisplayTestPattern.decodeCounter(fb, mapped);
@@ -168,6 +216,9 @@ final class FramebufferRenderer implements GLSurfaceView.Renderer {
             lastCounterSeen = counter;
             stats.lastCounter = counter;
         }
+    }
+
+    private void drawQuad(long now) {
         // the same transform the touch mapper uses (STRETCH: whole view, FILL: larger than the view, cropped)
         ViewportTransform vt = new ViewportTransform(fb.width, fb.height, viewW, viewH, scaling);
         GLES20.glViewport(Math.round(vt.offsetX), Math.round(vt.offsetY), Math.round(vt.drawnWidth()),

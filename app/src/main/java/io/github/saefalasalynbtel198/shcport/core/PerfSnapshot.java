@@ -84,7 +84,8 @@ public final class PerfSnapshot {
                 + (f == null || f.minFps < 0 ? "N/A" : String.valueOf(f.minFps))
                 + (f != null && f.seconds > 0 ? "  (" + f.seconds + " s, " + f.frames + " frames)" : ""));
         if (f != null && f.frames >= 2) l.add("Hitches     " + f.spikes50 + " over 50 ms, " + f.spikes100 + " over 100 ms (last 60 s)");
-        l.add("1% low      " + (f == null || f.low1Fps < 0 ? "N/A" + (f != null && f.totalFrames > 0 ? " (needs 100 frames)" : "") : num1(f.low1Fps)));
+        l.add("1% low      " + (f == null || f.low1Fps < 0 ? "N/A" + (f != null && f.totalFrames > 0 ? " (needs 100 frames)" : "") : num1(f.low1Fps))
+);
         l.add("Shown       " + (shownPerSecond < 0 ? "N/A" : shownPerSecond + " new images/s") + "  screen " + hz(refreshHz));
         l.add("CPU         " + pct(cpuPercent) + (cores > 0 ? " of " + cores + " cores" : "") + " (game+app"
                 + (processes >= 0 ? ", " + processes + " Wine proc" : "") + ")  total " + pct(totalCpuPercent));
@@ -106,7 +107,7 @@ public final class PerfSnapshot {
                 + or(thermal) + (throttling ? "  THROTTLING" : ""));
         l.add("Overlay     " + (overlayCostMs < 0 ? "cost N/A" : String.format(Locale.ROOT, "cost %.1f ms CPU/s", overlayCostMs))
                 + "  experiments " + or(experiments) + (benchmark != null ? "  benchmark " + benchmark : ""));
-        if (perfHint != null) l.add("Perf hint   " + perfHint);
+        if (perfHint != null) l.add("Experiment  " + perfHint);   // performance hint or tear-free presentation state
         if (translationCache != null) l.add("Box64 cache " + translationCache);
         return l;
     }
