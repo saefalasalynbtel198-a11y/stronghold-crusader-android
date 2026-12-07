@@ -76,8 +76,9 @@ wait_prepared() {   # $1 = label; waits for this start's preparation result
 }
 cold_start() { adb logcat -c; adb shell am force-stop "$PKG"; adb shell am start -W -n "$PKG/$ACT" > /dev/null; }
 wait_prepared first-launch
-grep -q "runtime: preparing: runtime r6" "$OUT/runtime-first-launch.txt" || fail "built-in runtime not prepared on first launch"
-grep -q "runtime: prepared in .*runtime r6.* (embedded).*checks skipped" "$OUT/runtime-first-launch.txt" || fail "built-in runtime preparation did not finish"
+rtv=$(sed -n 's/^version=//p' "$(dirname "$0")/../../app/embedded-runtime.properties")   # pinned runtime (r6, r7, …)
+grep -q "runtime: preparing: runtime $rtv-" "$OUT/runtime-first-launch.txt" || fail "built-in runtime $rtv not prepared on first launch"
+grep -q "runtime: prepared in .*runtime $rtv-.* (embedded).*checks skipped" "$OUT/runtime-first-launch.txt" || fail "built-in runtime preparation did not finish"
 # adb shell joins its arguments into one remote command line: the script must be quoted for the remote shell
 # (no single quotes inside), and -n keeps adb from waiting on this script's stdin
 rtfiles() { timeout 120 adb shell -n "run-as $PKG sh -c '$1'" | tr -d '\r'; }
