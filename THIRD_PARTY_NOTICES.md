@@ -21,7 +21,7 @@ project and is not affiliated with or endorsed by Firefly Studios.
 | xkbcomp, xdpyinfo, xkb-data (X.Org, Debian) | Debian trixie | MIT/X11-style | `x11/` | no |
 | cnc-ddraw (FunkyFr3sh) | 7.0.0.0 | MIT | `cnc-ddraw/ddraw.dll` | no |
 | Debian trixie arm64 libraries: 79 binary packages from 65 source packages (X11 client libraries, FreeType, fontconfig, libpng, zlib, expat, ALSA library, GCC runtime libraries, systemd client libraries, libxml2, nettle, elfutils, ncurses, pcre2, Vulkan loader, Wayland and others; exact list in `SOURCES-MANIFEST.md`) | trixie, archive state of 2026-11-21 | various free licences: MIT/X11, BSD, zlib, LGPL-2.1, GPL-2/GPL-3 (some dual-licensed), GPL-3 with the GCC Runtime Library Exception, Apache-2.0 (Vulkan loader), FreeType Project Licence, others | `lib/aarch64-linux-gnu/` | no (Mesa/LLVM driver files removed) |
-| x86-64 helper libraries shipped with Box64 (`x64lib/`, 15 files): libgcc_s, libstdc++ 5 and 6 (GCC), OpenSSL 1.0/1.1, mbed TLS, libpng 1.2, libunwind | prebuilt binaries from the Box64 repository | GPL with GCC runtime exceptions (libgcc_s, libstdc++), OpenSSL/SSLeay licence, Apache-2.0 (mbed TLS), libpng licence, MIT | `lib/x86_64-linux-gnu/` | no (**open**: exact sources) |
+| GCC support library for x86-64 code, `libgcc_s.so.1` (runtime r7: Debian trixie amd64 `libgcc-s1` 14.2.0-19; replaces the 15 prebuilt Box64 `x64lib/` files of runtime r6) | GCC 14.2.0 | GPL-3.0-or-later with the GCC Runtime Library Exception 3.1 | `lib/x86_64-linux-gnu/` | no (Debian binary; source: Debian `gcc-14` 14.2.0-19) |
 
 The exact list of Debian packages, with versions and the matching source packages, is generated from the runtime
 package itself: `SOURCES-MANIFEST.md` in the runtime r6 archive release.
@@ -30,9 +30,8 @@ package itself: `SOURCES-MANIFEST.md` in the runtime r6 archive release.
 
 * **FreeType:** SHC Port uses the FreeType library (© The FreeType Project, www.freetype.org), under the FreeType
   Project Licence.
-* **OpenSSL / SSLeay (x86-64 helper libraries from Box64):** these libraries contain software developed by the OpenSSL
-  Project for use in the OpenSSL Toolkit (www.openssl.org) and cryptographic software written by Eric Young.
-  **Open:** confirm the exact acknowledgement wording required by those licences (see SOURCE_CODE_AVAILABILITY.md).
+* **OpenSSL / SSLeay:** applied to runtime r6 only (Box64's prebuilt OpenSSL 1.0/1.1 copies); runtime r7 contains
+  no OpenSSL.
 * **Independent JPEG Group:** Wine contains software based in part on the work of the Independent JPEG Group.
 
 ## Parts of the APK outside the runtime

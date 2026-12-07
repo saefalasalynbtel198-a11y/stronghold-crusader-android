@@ -69,7 +69,16 @@ android {
         debug {
             // The app itself (application ID io.github.saefalasalynbtel198.shcport, label "SHC Port"). Signed with the
             // standard automatic Android debug key of the build machine (owner's decision for 0.3.6, docs/SIGNING.md).
-            resValue 'string', 'app_label', 'SHC Port'
+            // Side-by-side test builds only (runtime r7 test, 2026-12-08): -PshcTestId=r7test gives a separate app
+            // (application ID suffix, label "SHC Port r7test", version suffix) that installs next to the owner's app
+            // without touching it. Without the property nothing changes.
+            def testId = project.findProperty('shcTestId')
+            if (testId) {
+                if (!(testId ==~ /[a-z][a-z0-9]{1,15}/)) throw new GradleException("shcTestId must be [a-z][a-z0-9]{1,15}")
+                applicationIdSuffix ".${testId}"
+                versionNameSuffix "-${testId}"
+            }
+            resValue 'string', 'app_label', testId ? "SHC Port ${testId}" : 'SHC Port'
             if (System.getenv('SHC_SIGNING_KEYSTORE_FILE')) {
                 signingConfig signingConfigs.shc     // optional, not used by CI for 0.3.6
             }

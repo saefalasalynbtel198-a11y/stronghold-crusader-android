@@ -6,6 +6,10 @@ the APK since 0.8.0. The package in use is **runtime r6**, pinned in `app/embedd
 the *Runtime components* workflow (run 44911670217, 2026-11-21) and verified on the phone; it is not rebuilt or
 changed for releases.
 
+**On branch `runtime/r7` (test, not yet phone-tested):** the APK embeds **runtime r7** instead: r6 with
+`lib/x86_64-linux-gnu/` holding only Debian trixie amd64 `libgcc_s.so.1`, every other file byte-identical
+(SHA-256 `4139fef9…5233`, 182,815,867 bytes). See [r7/README.md](r7/README.md). r6 remains the fallback.
+
 | Layer | Component | Licence | Status |
 |---|---|---|---|
 | x86-64 → ARM64 CPU translation | Box64 0.3.8 | MIT | in use (phone-tested) |

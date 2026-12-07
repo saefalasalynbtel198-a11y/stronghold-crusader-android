@@ -19,7 +19,7 @@ runtime package is unchanged since 2026-11-21 and is the same in every APK. The 
 | Debian packages under GPL/LGPL in the runtime (e.g. GCC runtime libraries, ALSA library, systemd client libraries, libgcrypt and others: the exact list is generated) | GPL-2/3, LGPL-2.1 | the Debian source packages of exactly the shipped versions | all Debian source packages of shipped binaries (not only GPL/LGPL ones), identified and downloaded by `scripts/release/collect-runtime-sources.py` from snapshot.debian.org, checked against the signed Debian index, in the runtime archive |
 | Xvfb (Debian `xvfb`, three strings patched) | MIT/X11 | not required | Debian `xorg-server` source in the runtime archive; change: `runtime/scripts/patch-xvfb-paths.py` |
 | Box64 0.3.8, cnc-ddraw 7.0.0.0 | MIT | not required | source archives in the runtime archive anyway |
-| Box64's prebuilt x86-64 libraries (`lib/x86_64-linux-gnu/`) | GCC libraries: GPL with runtime exception; OpenSSL, mbed TLS, libpng, libunwind: permissive | GCC sources of the exact versions | **open**, see 2. below |
+| x86-64 `libgcc_s.so.1` (`lib/x86_64-linux-gnu/`) | GPL-3.0-or-later with the GCC Runtime Library Exception | r7: Debian `gcc-14` 14.2.0-19 source; r6: unknown (see 2. below) | r7: in the collected Debian sources (`--x86-64-packages libgcc-s1`) |
 
 The project's own build scripts and patches are in the repository; GitHub attaches the repository source of the
 release tag to every release automatically.
@@ -59,17 +59,13 @@ the archive.
 
 1. **Licence of the project's own code.** No licence has been chosen. Without one, others may not reuse the code. The
    owner should decide (for example MIT, Apache-2.0 or GPL-3.0-or-later) or decide to publish without one.
-2. **Box64's prebuilt x86-64 libraries.** `lib/x86_64-linux-gnu/` holds binaries copied from Box64's `x64lib/` folder:
-   libgcc_s.so.1 and libstdc++.so.6 (GCC, build origin not recorded), libstdc++.so.5 (GCC 3.3.6, built by Mageia),
-   OpenSSL 1.0.x and 1.1.1n (one built with Red Hat's GCC 4.4.7), mbed TLS (built with Debian's GCC 12), libpng 1.2.54,
-   libunwind. The GCC libraries are under the GPL with a runtime exception, which still requires the corresponding
-   source when the library binaries themselves are distributed; their exact source versions cannot be determined from
-   the files. Options: (a) find the exact sources (e.g. Mageia's gcc 3.3.6-19.mga9 source package; for the others
-   ask Box64's maintainers), (b) a future runtime revision without the libraries the game does not need (this would
-   change runtime r6 and needs the owner's approval and a new phone test), (c) obtain legal advice. Unresolved.
-3. **OpenSSL / SSLeay acknowledgement wording.** The old OpenSSL licences ask for specific acknowledgement sentences in
-   documentation and advertising. THIRD_PARTY_NOTICES.md states the acknowledgement in summary form; the exact wording
-   should be checked against those licence texts.
+2. **Box64's prebuilt x86-64 libraries (runtime r6).** r6's `lib/x86_64-linux-gnu/` held 15 files copied from
+   Box64's `x64lib/` folder whose exact build sources are not recorded (three GPL-licensed GCC libraries among them);
+   only `libgcc_s.so.1` is used. **Runtime r7 (test, branch `runtime/r7`)** keeps every other file of r6 byte-identical
+   and holds only Debian trixie amd64 `libgcc_s.so.1` (`libgcc-s1` 14.2.0-19, source `gcc-14` 14.2.0-19, already in
+   the collected sources). Resolved once r7 passes the phone test and is approved; r6 itself stays unresolved.
+3. **OpenSSL / SSLeay acknowledgement wording.** Applies only to runtime r6 (Box64's prebuilt OpenSSL copies);
+   runtime r7 contains no OpenSSL.
 4. **Licence texts inside the APK.** The runtime's `licenses/` folder has `SOURCES.txt`, the Box64 licence, the Wine
    and Xvfb modification notes, the glibc patch and the Debian copyright files; the Debian files refer to the system's
    `/usr/share/common-licenses/` for the GPL/LGPL texts, which is not in the runtime, and the `check` run found **no

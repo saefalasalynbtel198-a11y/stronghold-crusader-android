@@ -5,14 +5,16 @@
 #   workflow, mode archive-runtime), once that archive exists. Release assets do not expire.
 # Source 2: the original artifact of the runtime run that was verified on the phone (run 44911670217).
 # Source 3, once that artifact has expired: the same package re-uploaded by an earlier APK build as artifact
-#   "shc-runtime-r6-verified" (newest first).
+#   "shc-runtime-<version>-verified" (newest first; "shc-runtime-r6-verified" for r6).
 # Whatever the source, the file must have the pinned size and SHA-256; nothing is ever rebuilt or substituted.
 set -euo pipefail
 out=$1
 props="${SHC_RUNTIME_PROPS:-$(cd "$(dirname "$0")/../.." && pwd)/app/embedded-runtime.properties}"
 get() { sed -n "s/^$1=//p" "$props"; }
 sha=$(get sha256); size=$(get size); file=$(get file); run=$(get source_run); art=$(get source_artifact)
-archive=${SHC_RUNTIME_ARCHIVE_RELEASE-runtime-r6}   # GitHub Release that holds the permanent copy
+ver=$(get version)                                    # r6, r7, … (verified copies and archive are per version)
+archive=${SHC_RUNTIME_ARCHIVE_RELEASE-runtime-$ver}   # GitHub Release that holds the permanent copy
+verified="shc-runtime-$ver-verified"                  # artifact name of the copies re-uploaded by APK builds
 repo=${GITHUB_REPOSITORY:?}
 mkdir -p "$out"
 
@@ -57,13 +59,13 @@ else
     echo "source=original run $run artifact $id" > "$out/source.txt"
   else
     ok=""
-    for id in $(gh api "repos/$repo/actions/artifacts?name=shc-runtime-r6-verified&per_page=30" \
+    for id in $(gh api "repos/$repo/actions/artifacts?name=$verified&per_page=30" \
         --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | reverse | .[].id'); do
       if fetch "$id" "a verified copy from an earlier build"; then
         echo "source=verified copy, artifact $id" > "$out/source.txt"; ok=1; break
       fi
     done
-    [ -n "$ok" ] || { echo "::error::runtime r6 ($sha) is not available from the archive, run $run or any verified copy: stop, do not substitute"; exit 1; }
+    [ -n "$ok" ] || { echo "::error::runtime $ver ($sha) is not available from the archive, run $run or any verified copy: stop, do not substitute"; exit 1; }
   fi
 fi
 rm -rf "$out/dl"

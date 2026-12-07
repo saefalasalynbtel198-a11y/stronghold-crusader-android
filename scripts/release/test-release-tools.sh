@@ -19,6 +19,7 @@ mkdir -p "$t/bin" "$t/fake"
 head -c 4096 /dev/urandom > "$t/pkg.zip"
 psha=$(sha256sum "$t/pkg.zip" | cut -d' ' -f1)
 cat > "$t/props" <<EOF
+version=r6
 sha256=$psha
 size=4096
 file=pkg.zip
