@@ -41,8 +41,19 @@ Debian archive as it was at that time (snapshot.debian.org, signature checked wi
 downloads each candidate binary package and compares its files with the runtime's files. A package counts as shipped,
 with that version, only if at least one of its files is byte-identical in the runtime. Patched files (Xvfb) and the
 rebuilt glibc are reported separately, and any runtime file that no package explains is reported as an open item.
-The script was tested locally on a small fake archive; the real result comes from the Release workflow's `check` run
-(artifact `runtime-r6-sources-manifest`).
+Result on the real runtime r6 package (Release workflow `check`, run 47908544722, 2026-12-07): **complete, no open
+items.** Debian archive state: snapshot of 2026-11-21 (Release dated 09:15 UTC, unchanged until 20:00, so it is the
+state the 14:07 build used). 79 Debian binary packages are shipped, from 65 source packages (alsa-lib, audit, brotli,
+bzip2, elfutils, expat, fontconfig, freetype, gcc-14, glibc, libbsd, libcap-ng, libcap2, libdrm, libedit, libffi,
+libfontenc, libglvnd, libice, libmd, libpng1.6, libselinux, libsm, libunwind, libx11, libxau, libxaw, libxcb,
+libxcomposite, libxcursor, libxdmcp, libxext, libxfixes, libxfont, libxi, libxinerama, libxkbfile, libxml2, libxmu,
+libxpm, libxrandr, libxrender, libxshmfence, libxt, libxtst, libxv, libxxf86dga, libxxf86vm, libzstd, lm-sensors,
+ncurses, nettle, pcre2, pixman, systemd, util-linux, vulkan-loader, wayland, x11-utils, x11-xkb-utils, xft,
+xkeyboard-config, xorg-server, xz-utils, zlib); 20 candidates are not in the runtime (Mesa/LLVM drivers removed,
+data-only packages). Every source file was downloaded and checked against the signed index: 221 MB Debian sources,
+69 MB upstream (Wine 11.0, Kron4ek scripts at tag 11.0, glibc 2.41 tarball matching the pinned SHA-256, Box64 v0.3.8,
+cnc-ddraw v7.0.0.0). The full list with SHA-256 values is in the run's summary and becomes `SOURCES-MANIFEST.md` in
+the archive.
 
 ## Open questions (to resolve before publishing)
 
@@ -59,10 +70,13 @@ The script was tested locally on a small fake archive; the real result comes fro
 3. **OpenSSL / SSLeay acknowledgement wording.** The old OpenSSL licences ask for specific acknowledgement sentences in
    documentation and advertising. THIRD_PARTY_NOTICES.md states the acknowledgement in summary form; the exact wording
    should be checked against those licence texts.
-4. **Licence texts inside the APK.** The runtime's `licenses/` folder has the Debian copyright files, which refer to
-   the system's `/usr/share/common-licenses/` for the GPL/LGPL texts, and that folder is not in the runtime. Whether
-   the Wine licence files are in the runtime's `wine/` folder is listed by the `check` run. The release bundle carries
-   the texts; the app itself shows no licence screen (an in-app licence screen would be an app change, not done now).
+4. **Licence texts inside the APK.** The runtime's `licenses/` folder has `SOURCES.txt`, the Box64 licence, the Wine
+   and Xvfb modification notes, the glibc patch and the Debian copyright files; the Debian files refer to the system's
+   `/usr/share/common-licenses/` for the GPL/LGPL texts, which is not in the runtime, and the `check` run found **no
+   Wine licence file** (LICENSE/COPYING) in the runtime's `wine/` folder. So the APK alone does not carry the LGPL text.
+   The release page carries the texts (`third-party-licences.zip`); whether that is enough, or whether the texts must
+   also be inside the app (a later runtime revision or an in-app licence screen, both app/runtime changes not made now),
+   is for the owner to decide.
 5. **LGPL and replacing libraries.** The LGPL lets users run modified versions of the library. Inside an Android app's
    private storage, users cannot replace the runtime's files without rebuilding the APK. Everything needed to rebuild
    the APK with a modified runtime is public (repository, scripts, sources), and debug-signed builds install on any
