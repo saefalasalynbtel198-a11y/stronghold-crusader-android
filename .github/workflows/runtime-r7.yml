@@ -1,0 +1,176 @@
+name: Runtime r7 (derived from r6)
+
+# Runtime r7 = the exact runtime r6 package with one change: lib/x86_64-linux-gnu/ holds only Debian trixie amd64
+# libgcc_s.so.1 (runtime/r7/README.md). Nothing is rebuilt from source. Runtime r6 is only read.
+#   derive:   r6 (pinned SHA-256) + Debian libgcc-s1/gcc-14-base amd64 14.2.0-19 (signed snapshot index) -> r7,
+#             entry-by-entry comparison (any unrelated difference fails), derivation repeated (same SHA-256),
+#             third-party source check of r7 (complete, downloaded), artifact "shc-runtime-package" (90 days).
+#   behaviour (r6 and r7, same steps): runtime self-test with host x86-64 libraries hidden, Box64 + Wine prefix with
+#             every syscall checked against Android's allowlist, and a hidden-library Wine run (wineboot, 32/64-bit
+#             PE programs) recording every library Box64 loads.
+#   compare:  r6 and r7 must give the same results and load the same libraries.
+on:
+  push:
+    branches: ["runtime/**"]
+    paths:
+      - ".github/workflows/runtime-r7.yml"
+      - "runtime/r7/**"
+      - "runtime/scripts/derive-runtime-r7.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  derive:
+    name: Derive r7 from r6 and compare the packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get runtime r6 (exact pinned package; read only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHC_RUNTIME_PROPS: runtime/r7/r6.properties
+        run: bash scripts/ci/get-runtime-r6.sh r6
+      - name: Tools (Debian archive keyring, dpkg, binutils)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends debian-archive-keyring binutils dpkg xz-utils zip
+      - name: Self-test of the derivation (fake packages, no network)
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/st/x64"
+          unzip -q -o -j r6/*.zip 'wine/lib/wine/x86_64-unix/ntdll.so' -d "$RUNNER_TEMP/st"
+          unzip -q -o -j r6/*.zip 'lib/x86_64-linux-gnu/*' -d "$RUNNER_TEMP/st/x64"
+          bash runtime/r7/test-derive-r7.sh "$RUNNER_TEMP/st/ntdll.so" /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 "$RUNNER_TEMP/st/x64"
+      - name: Derive runtime r7
+        run: |
+          set -o pipefail
+          python3 -I runtime/scripts/derive-runtime-r7.py --r6 r6/shc-runtime-r6-*.zip --out r7 | tee derive.log
+          cat r7/COMPARISON.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Derive again (must give the same bytes)
+        run: |
+          python3 -I runtime/scripts/derive-runtime-r7.py --r6 r6/shc-runtime-r6-*.zip --out r7-again > /dev/null
+          a=$(sha256sum r7/shc-runtime-r7-*.zip | cut -d' ' -f1); b=$(sha256sum r7-again/shc-runtime-r7-*.zip | cut -d' ' -f1)
+          echo "first $a, second $b"
+          [ "$a" = "$b" ] || { echo "::error::derivation is not reproducible"; exit 1; }
+          echo "Reproducible: the derivation gave \`$a\` twice." >> "$GITHUB_STEP_SUMMARY"
+      - name: Third-party sources of r7 (Debian arm64 + amd64 libgcc-s1, upstream; downloaded and checked)
+        run: |
+          set -o pipefail
+          python3 -I scripts/release/collect-runtime-sources.py --runtime r7/shc-runtime-r7-*.zip --out sources \
+            --download-sources --x86-64-packages libgcc-s1 2>&1 | tee sources.log
+          cp sources/SOURCES-MANIFEST.md sources/sources.json r7/
+          cat sources/SOURCES-MANIFEST.md
+          du -sh sources/debian sources/upstream
+      - name: Keep runtime r7 (artifact for pinning; 90 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: shc-runtime-package
+          path: |
+            r7/shc-runtime-r7-*.zip
+            r7/shc-runtime-r7-*.zip.sha256
+            r7/COMPARISON.md
+            r7/comparison.json
+            r7/debian-inputs.json
+            r7/SOURCES-MANIFEST.md
+            r7/sources.json
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
+  behaviour:
+    name: Runtime ${{ matrix.rt }} under qemu-aarch64 (Linux, not Android)
+    needs: derive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        rt: [r6, r7]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get runtime r6
+        if: matrix.rt == 'r6'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHC_RUNTIME_PROPS: runtime/r7/r6.properties
+        run: bash scripts/ci/get-runtime-r6.sh pkg
+      - name: Get runtime r7 (from the derive job)
+        if: matrix.rt == 'r7'
+        uses: actions/download-artifact@v4
+        with:
+          name: shc-runtime-package
+          path: pkg
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install qemu-user-static
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support
+      - name: Runtime self-test (loader, seccomp probe, glibc, Box64, Wine; host x86-64 libraries hidden)
+        run: bash runtime/scripts/test-runtime-qemu.sh pkg/shc-runtime-${{ matrix.rt }}-*.zip "$RUNNER_TEMP/selftest"
+      - name: Wine with hidden host libraries (wineboot, 32-bit and 64-bit PE programs; libraries Box64 loads)
+        run: bash runtime/r7/compare-wine-qemu.sh pkg/shc-runtime-${{ matrix.rt }}-*.zip "$RUNNER_TEMP/wine"
+      - name: Box64 + Wine prefix, every syscall checked against Android's arm64 app allowlist
+        run: bash runtime/scripts/test-box64-wine-qemu.sh pkg/shc-runtime-${{ matrix.rt }}-*.zip "$RUNNER_TEMP/bw" 2>&1 | tee "$RUNNER_TEMP/bw.out"
+      - name: Collect results
+        if: always()
+        run: |
+          mkdir -p out
+          cp "$RUNNER_TEMP/selftest/qemu-selftest.txt" out/ 2> /dev/null || true
+          cp "$RUNNER_TEMP/wine/results.txt" "$RUNNER_TEMP/wine/libraries.txt" out/ 2> /dev/null || true
+          cp "$RUNNER_TEMP"/wine/*.log out/ 2> /dev/null || true
+          cp "$RUNNER_TEMP/bw.out" "$RUNNER_TEMP"/bw/*.txt out/ 2> /dev/null || true
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: behaviour-${{ matrix.rt }}
+          path: out/
+          retention-days: 30
+
+  compare:
+    name: Compare r6 and r7 behaviour
+    needs: behaviour
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: behaviour-r6
+          path: r6
+      - uses: actions/download-artifact@v4
+        with:
+          name: behaviour-r7
+          path: r7
+      - name: Same results, same libraries
+        run: |
+          set -u
+          fail=0
+          for r in r6 r7; do
+            grep -E '^-> (PASS|FAIL)|^== ' "$r/qemu-selftest.txt" > "$r.selftest" || true
+            grep -E 'RESULT|verdict|PASS|FAIL' "$r/bw.out" | grep -vE '^\s*$' | sed -E 's/[0-9]+ s\b//g; s/after [0-9]+/after N/g' > "$r.bw" || true
+          done
+          echo "== runtime self-test steps"; diff r6.selftest r7.selftest && echo "identical" || fail=1
+          echo "== Wine run results"; diff r6/results.txt r7/results.txt && echo "identical" || fail=1
+          echo "== libraries Box64 used (ignoring how often)"
+          cut -f1 r6/libraries.txt > r6.libs; cut -f1 r7/libraries.txt > r7.libs
+          diff r6.libs r7.libs && echo "identical" || fail=1
+          echo "== Box64 + Wine / seccomp result lines"; diff r6.bw r7.bw && echo "identical" || echo "(differences above: check timings vs results)"
+          {
+            echo "### r6 vs r7 behaviour under qemu-aarch64"
+            echo '```'
+            echo "self-test:"; paste r6.selftest r7.selftest | head -40
+            echo; echo "Wine run (r6 | r7):"; paste r6/results.txt r7/results.txt
+            echo; echo "x86-64 libraries from the runtime used:"
+            echo "r6: $(grep -c 'RT/lib/x86_64-linux-gnu/' r6.libs) -> $(grep 'RT/lib/x86_64-linux-gnu/' r6.libs | tr '\n' ' ')"
+            echo "r7: $(grep -c 'RT/lib/x86_64-linux-gnu/' r7.libs) -> $(grep 'RT/lib/x86_64-linux-gnu/' r7.libs | tr '\n' ' ')"
+            echo; echo "all libraries identical: $([ $fail = 0 ] && echo yes || echo NO)"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $fail

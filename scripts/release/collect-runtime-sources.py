@@ -142,9 +142,9 @@ def verify_inrelease(raw, keyring):
 
 
 class Archive:
-    """One snapshot of Debian trixie main, arm64 + all, from a signed InRelease."""
+    """One snapshot of Debian trixie main, one architecture (default arm64) + all, from a signed InRelease."""
 
-    def __init__(self, base, keyring, check_signature=True):
+    def __init__(self, base, keyring, check_signature=True, arch='arm64'):
         self.base = base.rstrip('/')
         raw = fetch(self.base + '/dists/trixie/InRelease')
         if check_signature:
@@ -162,14 +162,14 @@ class Archive:
             if len(parts) == 3:
                 sums[parts[2]] = parts[0]
         self.packages, self.provides = {}, {}
-        for idx in ('main/binary-arm64/Packages.xz', 'main/binary-all/Packages.xz'):
+        for idx in ('main/binary-%s/Packages.xz' % arch, 'main/binary-all/Packages.xz'):
             if idx not in sums:
                 continue
             data = fetch(self.base + '/dists/trixie/' + idx)
             if sha256(data) != sums[idx]:
                 raise IOError('%s: SHA-256 differs from InRelease' % idx)
             for p in deb822(lzma.decompress(data).decode('utf-8', 'replace')):
-                if p.get('Architecture') in ('arm64', 'all'):
+                if p.get('Architecture') in (arch, 'all'):
                     self.packages.setdefault(p['Package'], p)
                     for prov in dep_names(p.get('Provides')):
                         self.provides.setdefault(prov[0], []).append(p['Package'])
@@ -256,6 +256,9 @@ def main():
     ap.add_argument('--upstream-base', help='replaces the upstream download hosts (tests)')
     ap.add_argument('--keyring', default='/usr/share/keyrings/debian-archive-keyring.gpg')
     ap.add_argument('--no-signature-check', action='store_true', help='tests only')
+    ap.add_argument('--x86-64-packages', default='',
+                    help='Debian amd64 packages that lib/x86_64-linux-gnu/ files must come from (runtime r7: libgcc-s1); '
+                         'when given, every file there must be byte-identical to a file of one of them')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
@@ -327,7 +330,40 @@ def main():
             claimed.setdefault(rp, name)
 
     problems = []
+    x86_shipped = {}
+    if a.x86_64_packages:
+        x_archives = []
+        for arch_obj in archives:
+            try:
+                x_archives.append(Archive(arch_obj.base, a.keyring, not a.no_signature_check, arch='amd64'))
+            except IOError as e:
+                log('::warning::%s' % e)
+        for name in a.x86_64_packages.split(','):
+            for xa in x_archives:
+                p = xa.packages.get(name)
+                if not p:
+                    continue
+                data = fetch(xa.base + '/' + p['Filename'])
+                if sha256(data) != p['SHA256']:
+                    raise IOError('%s: .deb SHA-256 differs from the signed index' % p['Filename'])
+                same = []
+                for path, h in deb_files(data).items():
+                    q = path[2:] if path.startswith('./') else path
+                    if q.startswith('usr/lib/x86_64-linux-gnu/'):
+                        rp = 'lib/x86_64-linux-gnu/' + q[len('usr/lib/x86_64-linux-gnu/'):]
+                        if other['x86_64'].get(rp) == h:
+                            same.append(rp)
+                if same:
+                    x86_shipped[name + ':amd64'] = {'package': name + ':amd64', 'version': p['Version'], 'archive': xa.base,
+                                                    'identical': sorted(same), 'changed': [], 'not_in_runtime': 0,
+                                                    'source': p.get('Source', name)}
+                    break
+        explained = {rp for r in x86_shipped.values() for rp in r['identical']}
+        for rp in sorted(other['x86_64']):
+            if rp not in explained:
+                problems.append('%s: not identical to a file of the Debian amd64 package(s) %s' % (rp, a.x86_64_packages))
     shipped = {n: r for n, r in pkgs.items() if r['identical'] or (r['changed'] and set(r['changed']) <= set(EXPECTED_MODIFIED))}
+    shipped.update(x86_shipped)
     replaced = {}
     for n, r in pkgs.items():
         for rp in r['changed']:
@@ -464,8 +500,13 @@ def main():
              'source archive of the same release tag.\n')
     w.append('## Debian packages that were candidates but are not in the runtime\n')
     w.append(', '.join(result['not_shipped']) or 'none')
-    w.append('\n## x86-64 libraries in `lib/x86_64-linux-gnu/` (prebuilt, from Box64\'s x64lib/)\n')
-    w.append('Not from Debian; their exact build sources are not recorded by Box64 (see docs/SOURCE_CODE_AVAILABILITY.md).\n')
+    w.append('\n## x86-64 libraries in `lib/x86_64-linux-gnu/`\n')
+    if x86_shipped:
+        w.append('Each file is byte-identical to the Debian amd64 package listed in the package table above (%s).\n'
+                 % ', '.join(sorted(x86_shipped)))
+    else:
+        w.append('Not checked against Debian packages (runtime r6: prebuilt files from Box64\'s x64lib/, exact build '
+                 'sources not recorded; see docs/SOURCE_CODE_AVAILABILITY.md).\n')
     w.append('| File | SHA-256 |')
     w.append('|---|---|')
     for n, h in sorted(other['x86_64'].items()):
