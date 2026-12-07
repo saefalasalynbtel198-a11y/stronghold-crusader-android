@@ -116,6 +116,31 @@ def dep_names(field):
     return out
 
 
+def cleartext(raw):
+    """Signed text of a clearsigned InRelease (dash-escaping removed); unsigned text is returned as it is."""
+    text = raw.decode('utf-8')
+    if not text.startswith('-----BEGIN PGP SIGNED MESSAGE-----'):
+        return text
+    body = text.split('\n\n', 1)[1].split('\n-----BEGIN PGP SIGNATURE-----', 1)[0]
+    return '\n'.join(l[2:] if l.startswith('- ') else l for l in body.split('\n')) + '\n'
+
+
+def verify_inrelease(raw, keyring):
+    """Like apt: at least one good signature by a key in the keyring and no bad one. Debian signs with several keys;
+    signatures by keys the keyring does not have are ignored (gpgv then exits non-zero, which is not a failure)."""
+    with tempfile.TemporaryDirectory() as t:
+        src, dst = os.path.join(t, 'InRelease'), os.path.join(t, 'Release')
+        open(src, 'wb').write(raw)
+        r = subprocess.run(['gpgv', '--status-fd', '1', '--keyring', keyring, '--output', dst, src],
+                           capture_output=True, text=True)
+        status = [l.split()[1] for l in r.stdout.splitlines() if l.startswith('[GNUPG:] ') and len(l.split()) > 1]
+        if 'BADSIG' in status or 'VALIDSIG' not in status:
+            raise IOError('no valid signature (gpgv status: %s; %s)' % (' '.join(status), r.stderr.strip()[-300:]))
+        if os.path.exists(dst) and os.path.getsize(dst) > 0:
+            return open(dst, encoding='utf-8').read()     # exactly the signed text, as gpgv saw it
+    return cleartext(raw)
+
+
 class Archive:
     """One snapshot of Debian trixie main, arm64 + all, from a signed InRelease."""
 
@@ -123,15 +148,12 @@ class Archive:
         self.base = base.rstrip('/')
         raw = fetch(self.base + '/dists/trixie/InRelease')
         if check_signature:
-            with tempfile.TemporaryDirectory() as t:
-                src, dst = os.path.join(t, 'InRelease'), os.path.join(t, 'Release')
-                open(src, 'wb').write(raw)
-                r = subprocess.run(['gpgv', '--keyring', keyring, '--output', dst, src], capture_output=True, text=True)
-                if r.returncode != 0:
-                    raise IOError('InRelease of %s: signature not valid: %s' % (self.base, r.stderr.strip()))
-                text = open(dst, encoding='utf-8').read()
+            try:
+                text = verify_inrelease(raw, keyring)
+            except IOError as e:
+                raise IOError('InRelease of %s: %s' % (self.base, e))
         else:
-            text = raw.decode('utf-8')
+            text = cleartext(raw)
         rel = next(deb822(text))
         self.date = rel.get('Date', '?')
         sums = {}

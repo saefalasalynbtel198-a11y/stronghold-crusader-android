@@ -134,4 +134,34 @@ printf 'tampered\n' >> "$a/pool/main/foo_1.0-1.dsc"; rm -rf "$t/src"
 if csrc --download-sources --upstream-base "http://127.0.0.1:$port/up" > "$t/c3.log" 2>&1; then die "tampered source accepted"; fi
 grep -q "differs from the signed Sources index" "$t/c3.log" || { cat "$t/c3.log"; die "tamper message"; }
 ok "collect-sources: a source file that differs from the index is refused"
+# InRelease signature rule (like apt): one good signature by a known key is enough, unknown extra keys are ignored,
+# a changed text or no known key is refused.
+if command -v gpg > /dev/null; then
+  export GNUPGHOME="$t/gnupg"; mkdir -m 700 "$GNUPGHOME"
+  gpg -q --batch --passphrase '' --quick-gen-key "known <k@t>" ed25519 sign never 2> /dev/null
+  gpg -q --batch --passphrase '' --quick-gen-key "other <o@t>" ed25519 sign never 2> /dev/null
+  gpg -q --batch --export "known <k@t>" > "$t/known.gpg"; gpg -q --batch --export "other <o@t>" > "$t/other-only.gpg"
+  printf 'Origin: Test\nDate: x\n- dash line\n' > "$t/Release"
+  gpg -q --batch --clearsign -u "known <k@t>" -u "other <o@t>" -o "$t/InRelease" "$t/Release"
+  sed 's/^Origin: Test$/Origin: Evil/' "$t/InRelease" > "$t/InRelease.bad"
+  rm -rf "$GNUPGHOME"   # verification must use only the keyring files
+  python3 -I - "$here/scripts/release" "$t" <<'PY' || die "InRelease signature rule"
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location('c', os.path.join(sys.argv[1], 'collect-runtime-sources.py'))
+c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
+t = sys.argv[2]
+raw = open(t + '/InRelease', 'rb').read()
+assert c.verify_inrelease(raw, t + '/known.gpg') == open(t + '/Release').read()
+for bad, ring in ((open(t + '/InRelease.bad', 'rb').read(), t + '/known.gpg'), (raw, t + '/empty.gpg')):
+    open(t + '/empty.gpg', 'wb').close()
+    try:
+        c.verify_inrelease(bad, ring)
+    except IOError:
+        continue
+    raise SystemExit('accepted: ' + ring)
+PY
+  ok "collect-sources: InRelease accepted with one known good signature (other key unknown), refused if changed or no known key"
+else
+  echo "SKIP  InRelease signature test (gpg not installed)"
+fi
 echo "All $pass release-tool self-tests passed."
