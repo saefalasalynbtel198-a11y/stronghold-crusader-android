@@ -37,7 +37,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 unzip -p "$APK" assets/runtime/shc-runtime.zip > "$tmp/rt.zip"
 got=$(sha256sum "$tmp/rt.zip" | cut -d' ' -f1); n=$(stat -c %s "$tmp/rt.zip")
 [ "$got" = "$sha" ] && [ "$n" = "$size" ] || fail "runtime in the APK is $n bytes, $got; pinned: $size, $sha"
-ok "runtime r6 inside, stored, $n bytes, SHA-256 $got (= pin)"
+ok "runtime $(sed -n 's/^version=//p' "$props") inside, stored, $n bytes, SHA-256 $got (= pin)"
 unzip -p "$APK" assets/runtime/shc-runtime.index > "$tmp/rt.index" 2> /dev/null || fail "runtime index is not in the APK"
 grep -q "$sha" "$tmp/rt.index" || fail "runtime index does not name the pinned package"
 files=$(grep -c "^f	" "$tmp/rt.index" || true)
