@@ -201,7 +201,7 @@ jobs:
           set -o pipefail
           python3 -I scripts/release/collect-runtime-sources.py --runtime r6/shc-runtime-r6-*.zip --out sources \
             --download-sources 2>&1 | tee sources.log
-          cat sources/SOURCES-MANIFEST.md >> "$GITHUB_STEP_SUMMARY"
+          cat sources/SOURCES-MANIFEST.md | tee -a "$GITHUB_STEP_SUMMARY"
           du -sh sources/debian sources/upstream 2> /dev/null || true
 
       - name: Keep the manifest

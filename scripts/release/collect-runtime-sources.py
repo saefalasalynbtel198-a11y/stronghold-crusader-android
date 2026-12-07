@@ -339,7 +339,7 @@ def main():
                 problems.append('%s from %s differs from the Debian package and is not a documented change' % (rp, n))
     unexplained = sorted(rp for rp in files if rp not in claimed and rp not in NOT_FROM_DEBIAN and rp not in replaced)
     # Files the project's glibc build added that libc6 does not have under the same name.
-    glibc_like = [rp for rp in unexplained if re.match(r'lib/aarch64-linux-gnu/(ld-linux-aarch64|lib(c|m|dl|pthread|rt|'
+    glibc_like = [rp for rp in unexplained if re.match(r'lib/aarch64-linux-gnu/(ld\.so$|ld-linux-aarch64|lib(c|m|dl|pthread|rt|'
                   r'resolv|nss_\w+|anl|util|BrokenLocale|mvec|thread_db|c_malloc_debug|memusage|pcprofile|nsl)\b)', rp)]
     for rp in glibc_like:
         replaced[rp] = 'glibc rebuilt by the project (no Debian file of this name)'
