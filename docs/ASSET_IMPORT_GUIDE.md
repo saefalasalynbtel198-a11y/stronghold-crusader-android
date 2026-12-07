@@ -4,7 +4,13 @@ The app contains **no game files**. You import your own legally obtained install
 
 ## Supported source
 
-**Stronghold Crusader HD 1.41** from GOG or Steam (DRM-free; includes Crusader and Crusader Extreme).
+**Tested (v1.0.0):** the owner's DRM-free Stronghold Crusader (`Stronghold Crusader.exe` file version 1.0.0.1, built
+2018-03-19), played on a Xiaomi 25053PC47G with Android 16. The app shows this executable as "UNKNOWN (DRM-free build)"
+because its hash is not in the app's list; it runs.
+
+**Intended, not yet tested:** Stronghold Crusader HD 1.41 from GOG or Steam (DRM-free; includes Crusader and Crusader
+Extreme). The table below is the app's hash list; "Target build" means the build the project was designed for, not a
+tested one.
 
 | Source | Status |
 |---|---|

@@ -1,119 +1,332 @@
 name: Release
 
-# Creates a GitHub Release with a verified APK.
-# - Tag push "v*" or manual run with a tag name.
-# - If the signing secrets exist, a signed release APK is published.
-# - Otherwise the debug APK is published and the release is marked as a pre-release.
+# Publishes exactly the APK that "Android build" made and the owner tested on the phone (1.0.0 preparation).
+# Nothing is rebuilt here: the APK is taken from that build run and must match release/candidate.env byte for byte.
+# Signing stays the automatic Android debug signing of that build (no keys, no secrets).
+#
+# Manual runs (Actions -> Release -> Run workflow), mode:
+#   check            read-only. Checks the candidate APK (tested build, version, runtime r6, game sound, signature,
+#                    no game files), release notes, runtime archive, third-party sources. Creates nothing.
+#                    Also runs by itself when release tooling changes on a release/** branch.
+#   archive-runtime  makes the permanent "runtime-r6" archive release (pre-release, never "latest"): runtime r6 package
+#                    (pinned SHA-256), the source code of its third-party parts, licence texts. Existing assets are
+#                    never replaced.
+#   publish          the checks again, then tag v<version> on the tested commit and a stable (not pre-release) GitHub
+#                    Release with that APK. Refuses unless release/candidate.env says APPROVED_FOR_RELEASE=yes, the
+#                    public release notes exist and the runtime archive is complete. Never changes an existing release.
+# Pushing a v* tag by hand does nothing.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Tag to create/publish, e.g. v0.1.0-dev.1"
-        required: true
+      mode:
+        description: "check / archive-runtime / publish"
+        type: choice
+        options: [check, archive-runtime, publish]
+        default: check
+      draft:
+        description: "publish only: create the release as a draft first (publish it by hand on GitHub)"
+        type: boolean
+        default: false
+  push:
+    branches: ["release/**"]
+    paths:
+      - ".github/workflows/release.yml"
+      - "release/**"
+      - "scripts/release/**"
+      - "scripts/ci/get-runtime-r6.sh"
+      - "docs/release-notes/**"
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
-  GRADLE_VERSION: "8.11.1"
   BUILD_TOOLS: "35.0.0"
   PLATFORM: "android-35"
-  EXPECTED_ABIS: ""
+  MODE: ${{ github.event_name == 'push' && 'check' || inputs.mode }}
+  ARCHIVE_TAG: runtime-r6
+  APK_ARTIFACT: Stronghold-Crusader-Android-APK
 
 jobs:
-  release:
+  verify:
+    name: Check the tested APK (no rebuild)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      HAS_KEYSTORE: ${{ secrets.SHC_KEYSTORE_BASE64 != '' }}
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read        # the APK artifact of the tested "Android build" run
+    outputs:
+      version: ${{ steps.cand.outputs.version }}
+      commit: ${{ steps.run.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read the release candidate (release/candidate.env)
+        id: cand
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          . release/candidate.env
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION '$VERSION' is not x.y.z"; exit 1; }
+          [[ "$BUILD_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::BUILD_RUN_ID is not a run number"; exit 1; }
+          [[ "$APK_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::APK_SHA256 is not a SHA-256"; exit 1; }
+          { echo "version=$VERSION"; echo "run=$BUILD_RUN_ID"; echo "apk_sha=$APK_SHA256"; echo "approved=$APPROVED_FOR_RELEASE"; } >> "$GITHUB_OUTPUT"
+          echo "Mode: $MODE. Candidate: $VERSION, run $BUILD_RUN_ID, APK $APK_SHA256, approved: $APPROVED_FOR_RELEASE"
+
+      - name: Check the build run (Android build, this repository, all jobs passed)
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.cand.outputs.run }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > run.json
+          path=$(jq -r .path run.json); status=$(jq -r .status run.json); concl=$(jq -r .conclusion run.json)
+          head_repo=$(jq -r .head_repository.full_name run.json); commit=$(jq -r .head_sha run.json)
+          echo "run $RUN: $path, $status/$concl, $head_repo @ $commit, branch $(jq -r .head_branch run.json), $(jq -r .created_at run.json)"
+          [ "$path" = ".github/workflows/android-build.yml" ] || { echo "::error::run $RUN is not an Android build run ($path)"; exit 1; }
+          [ "$head_repo" = "$GITHUB_REPOSITORY" ] || { echo "::error::run $RUN built code from $head_repo"; exit 1; }
+          [ "$status" = completed ] && [ "$concl" = success ] || { echo "::error::run $RUN did not pass ($status/$concl)"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" --jq '.jobs[] | "\(.conclusion)\t\(.name)"' | tee jobs.txt
+          ! grep -qv '^success	' jobs.txt || { echo "::error::not every job of run $RUN passed"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Check the app version at the tested commit
+        env:
+          VERSION: ${{ steps.cand.outputs.version }}
+          COMMIT: ${{ steps.run.outputs.commit }}
+        run: |
+          set -euo pipefail
+          name=$(git show "$COMMIT:app/build.gradle" | sed -n "s/^ *def appVersionName *= *'\(.*\)'.*/\1/p")
+          [ "$name" = "$VERSION" ] || { echo "::error::commit $COMMIT has versionName '$name', candidate is $VERSION"; exit 1; }
+          echo "versionName at $COMMIT: $name"
+
+      - name: Download the tested APK (artifact of the run; not rebuilt)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.cand.outputs.run }}
+        run: gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name "$APK_ARTIFACT" --dir apk && ls -l apk
+
+      - name: Install SDK build tools (aapt2, apksigner)
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "build-tools;${BUILD_TOOLS}" > sdk-install.log
+          test -x "$ANDROID_HOME/build-tools/${BUILD_TOOLS}/aapt2" || { cat sdk-install.log; exit 1; }
+
+      - name: Release checks of the APK (tested build, version, runtime r6, game sound, signature, no game files)
+        env:
+          VERSION: ${{ steps.cand.outputs.version }}
+          APK_SHA: ${{ steps.cand.outputs.apk_sha }}
+        run: |
+          set -euo pipefail
+          apk="apk/SHC-Port-$VERSION.apk"
+          bash scripts/release/verify-release-apk.sh "$apk" "$VERSION" "$APK_SHA" | tee release-checks.txt
+          grep -m1 'certificate SHA-256 digest' apk-signature.txt | sed 's/.*digest: /Signer certificate SHA-256: /' | tee -a release-checks.txt
+          (cd apk && sha256sum "SHC-Port-$VERSION.apk" > "SHC-Port-$VERSION.apk.sha256")
+
+      - name: Self-tests of the release tools
+        run: bash scripts/release/test-release-tools.sh
+
+      - name: Release prerequisites (notes, approval, runtime archive)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.cand.outputs.version }}
+          APPROVED: ${{ steps.cand.outputs.approved }}
+        run: |
+          set -uo pipefail
+          missing=0
+          note() { if [ "$MODE" = publish ]; then echo "::error::$1"; missing=1; else echo "::warning::$1 (needed for publish)"; fi; }
+          [ -f "docs/release-notes/v$VERSION.md" ] && echo "release notes: docs/release-notes/v$VERSION.md" \
+            || note "no public release notes docs/release-notes/v$VERSION.md"
+          [ "$APPROVED" = yes ] && echo "owner approval: yes" || note "release/candidate.env: APPROVED_FOR_RELEASE is not yes"
+          if gh release view "$ARCHIVE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > archive-assets.txt 2> /dev/null; then
+            echo "runtime archive $ARCHIVE_TAG:"; cat archive-assets.txt
+            grep -q '^SOURCES-MANIFEST.md$' archive-assets.txt || note "runtime archive has no SOURCES-MANIFEST.md"
+            grep -q '^shc-runtime-r6-.*\.zip$' archive-assets.txt || note "runtime archive has no runtime package"
+          else
+            note "runtime archive release '$ARCHIVE_TAG' does not exist yet (run mode archive-runtime)"
+          fi
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            note "release v$VERSION already exists; it is never changed by this workflow"
+          fi
+          exit $missing
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Release $MODE: candidate ${{ steps.cand.outputs.version }}"
+            echo "Build run ${{ steps.cand.outputs.run }}, commit \`${{ steps.run.outputs.commit }}\`, approved: ${{ steps.cand.outputs.approved }}"
+            echo '```'; cat release-checks.txt 2> /dev/null || echo "(APK checks did not run)"; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the checked APK for the publish job (same bytes; checked again there)
+        if: env.MODE == 'publish'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: apk/
+          retention-days: 3
+          compression-level: 0
+
+  sources:
+    name: Runtime r6 third-party sources
+    if: github.event_name == 'push' || inputs.mode != 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read        # runtime r6 package (archive, original artifact or verified copy)
     steps:
       - uses: actions/checkout@v4
 
-      - name: Repository hygiene
-        run: bash scripts/ci/check-no-proprietary-files.sh
+      - name: Get runtime r6 (exact pinned package)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/get-runtime-r6.sh r6
 
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install SDK components (preinstalled Android SDK on the runner)
-        run: |
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          test -x "$SDKM" || { echo "::error::sdkmanager not found under ANDROID_HOME=$ANDROID_HOME"; exit 1; }
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" --install "platforms;${PLATFORM}" "build-tools;${BUILD_TOOLS}" "platform-tools" > sdk-install.log
-          test -x "$ANDROID_HOME/build-tools/${BUILD_TOOLS}/aapt2" || { cat sdk-install.log; echo "::error::build-tools ${BUILD_TOOLS} missing"; exit 1; }
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: ${{ env.GRADLE_VERSION }}
-
-      - name: Check tag matches app version
-        run: |
-          line=$(gradle -q :app:printVersion | tail -n1)
-          name="${line%%|*}"
-          if [ "v${name}" != "${TAG}" ]; then
-            echo "::error::Tag ${TAG} does not match app versionName v${name} (app/build.gradle)."
-            exit 1
-          fi
-
-      - name: Build Windows display test program (mingw-w64, shipped as an APK asset)
+      - name: Install the Debian archive keyring (checks the snapshot's InRelease signature)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686
-          mkdir -p app/build/generated/shc-assets
-          i686-w64-mingw32-gcc -O2 -Wall -Werror -static -o app/build/generated/shc-assets/shc-display-test.exe \
-            app/winsrc/shc-display-test.c -lgdi32
+          sudo apt-get install -y --no-install-recommends debian-archive-keyring
 
-      - name: Unit tests
-        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
-
-      - name: Decode signing key
-        if: env.HAS_KEYSTORE == 'true'
-        env:
-          SHC_KEYSTORE_BASE64: ${{ secrets.SHC_KEYSTORE_BASE64 }}
+      - name: Identify and download the sources (Debian snapshot of 2026-11-21 + upstream)
         run: |
-          echo "$SHC_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "SHC_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          set -o pipefail
+          python3 -I scripts/release/collect-runtime-sources.py --runtime r6/shc-runtime-r6-*.zip --out sources \
+            --download-sources 2>&1 | tee sources.log
+          cat sources/SOURCES-MANIFEST.md >> "$GITHUB_STEP_SUMMARY"
+          du -sh sources/debian sources/upstream 2> /dev/null || true
 
-      - name: Build signed release APK
-        if: env.HAS_KEYSTORE == 'true'
-        env:
-          SHC_KEYSTORE_PASSWORD: ${{ secrets.SHC_KEYSTORE_PASSWORD }}
-          SHC_KEY_ALIAS: ${{ secrets.SHC_KEY_ALIAS }}
-          SHC_KEY_PASSWORD: ${{ secrets.SHC_KEY_PASSWORD }}
+      - name: Keep the manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-r6-sources-manifest
+          path: |
+            sources/SOURCES-MANIFEST.md
+            sources/sources.json
+            sources.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Pack the archive assets
+        if: env.MODE == 'archive-runtime'
         run: |
-          gradle --no-daemon --stacktrace :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "stronghold-crusader-android-${TAG}.apk"
+          set -euo pipefail
+          mkdir -p assets
+          cp r6/shc-runtime-r6-*.zip r6/shc-runtime-r6-*.zip.sha256 assets/
+          tar -C sources -cf assets/shc-runtime-r6-sources-debian.tar debian
+          tar -C sources -cf assets/shc-runtime-r6-sources-upstream.tar upstream
+          cp sources/SOURCES-MANIFEST.md sources/sources.json assets/
+          mkdir -p lic && cp THIRD_PARTY_NOTICES.md docs/SOURCE_CODE_AVAILABILITY.md lic/
+          for l in LGPL-2.1 GPL-2 GPL-3 Apache-2.0; do cp "/usr/share/common-licenses/$l" "lic/$l.txt"; done
+          (cd lic && zip -q -r ../assets/third-party-licences.zip .)
+          (cd assets && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
-      - name: Build debug APK (no release secrets configured; standard automatic debug signing)
-        if: env.HAS_KEYSTORE != 'true'
-        run: |
-          echo "::warning::Release signing secrets not configured; publishing the debug-signed APK as a pre-release."
-          gradle --no-daemon --stacktrace :app:assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "SHC-Port-${TAG#v}.apk"
+      - name: Hand the archive assets to the archive job
+        if: env.MODE == 'archive-runtime'
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-archive-assets
+          path: assets/
+          retention-days: 3
+          compression-level: 0
 
-      - name: Verify APK
-        run: |
-          apk=$(ls SHC-Port-*.apk stronghold-crusader-android-*.apk 2> /dev/null | head -n1)
-          bash scripts/ci/verify-apk.sh "$apk" "${TAG#v}"
-          unzip -l "$apk" | grep "assets/shc-display-test.exe"
-          sha256sum "$apk" > "$apk.sha256"
-
-      - name: Create GitHub Release
+  archive-runtime:
+    name: Make the permanent runtime r6 archive
+    needs: sources
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'archive-runtime'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-archive-assets
+          path: assets
+      - name: Create the archive release if needed, add missing assets (never replace)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk=$(ls SHC-Port-*.apk stronghold-crusader-android-*.apk 2> /dev/null | head -n1)
-          flags=(--title "${TAG}" --notes-file docs/RELEASE_NOTES.md)
-          case "$TAG" in *-dev*|*-alpha*|*-beta*|*-rc*) flags+=(--prerelease) ;; esac
-          [ "$HAS_KEYSTORE" = "true" ] || flags+=(--prerelease)
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$apk" "$apk.sha256" --clobber
-          else
-            gh release create "$TAG" "$apk" "$apk.sha256" --target "$GITHUB_SHA" "${flags[@]}"
+          set -euo pipefail
+          (cd assets && sha256sum -c SHA256SUMS.txt)
+          p=app/embedded-runtime.properties
+          sha=$(sed -n 's/^sha256=//p' $p); run=$(sed -n 's/^source_run=//p' $p)
+          (cd assets && echo "$sha  $(sed -n 's/^file=//p' ../$p)" | sha256sum -c -)
+          if ! gh release view "$ARCHIVE_TAG" > /dev/null 2>&1; then
+            target=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha 2> /dev/null || echo "$GITHUB_SHA")
+            gh release create "$ARCHIVE_TAG" --target "$target" --prerelease --latest=false \
+              --title "Runtime r6 archive (build input and third-party sources; not an app release)" \
+              --notes-file docs/release-notes/runtime-r6.md
           fi
+          existing=$(gh release view "$ARCHIVE_TAG" --json assets --jq '.assets[].name')
+          for f in assets/*; do
+            n=$(basename "$f")
+            if grep -qx "$n" <<< "$existing"; then
+              rm -rf chk && mkdir chk && gh release download "$ARCHIVE_TAG" --pattern "$n" --dir chk
+              cmp -s "$f" "chk/$n" && echo "kept $n (identical)" || echo "::warning::$n already in the archive with other bytes; kept as it is"
+            else
+              gh release upload "$ARCHIVE_TAG" "$f" && echo "added $n"
+            fi
+          done
+
+  publish:
+    name: Publish the tested APK
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      COMMIT: ${{ needs.verify.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: apk
+      - name: Same file as checked
+        run: |
+          set -euo pipefail
+          want=$(sed -n 's/^APK_SHA256=//p' release/candidate.env)
+          echo "$want  apk/SHC-Port-$VERSION.apk" | sha256sum -c -
+      - name: Licence bundle
+        run: |
+          mkdir -p lic && cp THIRD_PARTY_NOTICES.md docs/SOURCE_CODE_AVAILABILITY.md lic/
+          for l in LGPL-2.1 GPL-2 GPL-3 Apache-2.0; do cp "/usr/share/common-licenses/$l" "lic/$l.txt"; done
+          (cd lic && zip -q -r ../third-party-licences.zip .)
+      - name: Create the tag and the stable release (never changes an existing one)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" > /dev/null 2>&1; then echo "::error::release $tag exists; not changed"; exit 1; fi
+          if t=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha 2> /dev/null); then
+            c=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$t" --jq .object.sha 2> /dev/null || echo "$t")
+            [ "$c" = "$COMMIT" ] || { echo "::error::tag $tag exists on $c, not on the tested commit $COMMIT"; exit 1; }
+          fi
+          {
+            cat "docs/release-notes/v$VERSION.md"
+            echo; echo "---"
+            echo "APK \`SHC-Port-$VERSION.apk\`, SHA-256 \`$(cut -d' ' -f1 "apk/SHC-Port-$VERSION.apk.sha256")\`."
+            echo "Built by GitHub Actions run $(sed -n 's/^BUILD_RUN_ID=//p' release/candidate.env) from commit \`$COMMIT\` and tested on the phone before release; not rebuilt."
+          } > notes.md
+          flags=(--target "$COMMIT" --title "SHC Port $VERSION" --notes-file notes.md --latest)
+          [ "$DRAFT" = true ] && flags+=(--draft)
+          gh release create "$tag" "apk/SHC-Port-$VERSION.apk" "apk/SHC-Port-$VERSION.apk.sha256" \
+            third-party-licences.zip "${flags[@]}"
+          gh release view "$tag" --json isPrerelease,isDraft,tagName,assets --jq '{tagName,isPrerelease,isDraft,assets:[.assets[].name]}'

@@ -18,7 +18,7 @@ Last updated: 2026-11-20 (BUILD 2 device report 2: glibc patched for Android sec
 | 6 | Touch controls injected into the game | IMPLEMENTED (0.4.0, CI-verified; device test pending) | X11Input (XTEST) + TouchMouseMapper; CI: clicks/drag/wheel/keys arrive as Windows messages under Wine |
 | 7–9 | APK build / automated tests / emulator tests | COMPLETED for BUILD 1 | see milestone 2 |
 | 10 | Actual game execution | BLOCKED | No legal HD 1.41 copy available; runtime display path not built |
-| 11–13 | Fixes, release, delivery | NOT STARTED | Release workflow present, not yet run |
+| 11–13 | Fixes, release, delivery | IN PROGRESS (1.0.0 preparation) | 0.9.3 phone-tested by the owner (2026-12). Branch `release/1.0.0-prep` (2026-12-07): release workflow publishes the tested artifact only, runtime r6 archive + third-party sources, public README/notes/notices. No APK built for release, nothing published; procedure: docs/RELEASE_PROCEDURE.md |
 
 ## Milestone 2 — BUILD 1 details
 

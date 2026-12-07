@@ -164,7 +164,8 @@ jobs:
           name: Stronghold-Crusader-Android-APK
           path: SHC-Port-${{ steps.version.outputs.name }}.apk
           if-no-files-found: error
-          retention-days: 30
+          # 90 days (was 30): the Release workflow publishes this exact file after the phone test, never a rebuild.
+          retention-days: 90
 
       - name: Upload build logs and reports
         if: always()
