@@ -29,6 +29,8 @@ for v in GLIBC_TUNABLES LD_LIBRARY_PATH BOX64_LD_LIBRARY_PATH BOX64_PATH BOX64_L
          LC_ALL DISPLAY WINEPREFIX WINEDLLOVERRIDES WINEDEBUG PATH; do vars+=("$v=${!v}"); done
 hermetic=(sudo unshare --mount -- env -i "${vars[@]}" bash -c
           'mount -t tmpfs -o size=1m tmpfs /usr/lib/x86_64-linux-gnu && exec "$@"' hermetic)
+# The commands run as root (sudo, for the private mount namespace); Wine refuses a home it does not own.
+sudo chown -R 0:0 "$WORK/home" "$WORK/tmp"
 : > "$WORK/results.txt"
 run() { # name timeout cmd...
   local name=$1 to=$2; shift 2
